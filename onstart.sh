@@ -4,4 +4,4 @@ export PATH="$HOME/.local/bin:$PATH"
 
 uv sync --no-dev
 
-uv run python main.py
+uv run python train.py
