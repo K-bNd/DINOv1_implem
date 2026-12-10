@@ -132,7 +132,7 @@ def init_dataloader(
     batch_size: int,
     device: str,
     transforms: Callable | None = None,
-) -> list[torch.utils.data.DataLoader]:
+) -> list[torch.utils.data.DataLoader | None]:
     """
     Initializes dataloaders for training and testing datasets.
 
@@ -166,6 +166,7 @@ def init_dataloader(
                 root,
                 train=False,
                 download=True,
+                transform=transforms,
             )
         case "CIFAR100":
             warnings.warn(
@@ -178,7 +179,7 @@ def init_dataloader(
                 transform=transforms,
             )
             test_dataset = torchvision.datasets.CIFAR100(
-                root, train=False, download=True
+                root, train=False, download=True, transform=transforms
             )
         case "ImageNet":
             train_dataset = torchvision.datasets.ImageNet(
@@ -186,7 +187,9 @@ def init_dataloader(
                 split="train",
                 transform=transforms,
             )
-            test_dataset = torchvision.datasets.ImageNet(root, split="val")
+            test_dataset = torchvision.datasets.ImageNet(
+                root, split="val", transform=transforms
+            )
         case "Imagenette":
             train_dataset = torchvision.datasets.Imagenette(
                 root,
@@ -196,7 +199,7 @@ def init_dataloader(
                 transform=transforms,
             )
             test_dataset = torchvision.datasets.Imagenette(
-                root, download=True, split="val", size="160px"
+                root, download=True, split="val", size="160px", transform=transforms
             )
         case "STL10":
             train_dataset = torchvision.datasets.STL10(
@@ -205,7 +208,9 @@ def init_dataloader(
                 download=True,
                 transform=transforms,
             )
-            test_dataset = torchvision.datasets.STL10(root, split="test", download=True)
+            test_dataset = torchvision.datasets.STL10(
+                root, split="test", download=True, transform=transforms
+            )
         case _:
             warnings.warn(
                 f"Unsupported dataset detected, will try to load it from disk"
@@ -215,20 +220,23 @@ def init_dataloader(
                 transform=transforms,
             )
 
-    return [
-        DataLoader(
-            train_dataset,
-            batch_size,
-            shuffle=True,
-            generator=torch.Generator(device=device),
-        ),
+    train_dataloader = DataLoader(
+        train_dataset,
+        batch_size,
+        shuffle=True,
+        generator=torch.Generator(device=device),
+    )
+    test_dataloader = (
         DataLoader(
             test_dataset,
             batch_size,
-            shuffle=True,
+            shuffle=False,
             generator=torch.Generator(device=device),
-        ),
-    ]
+        )
+        if test_dataset is not None
+        else None
+    )
+    return [train_dataloader, test_dataloader]
 
 
 class DataTransformDINO:
