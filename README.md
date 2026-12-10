@@ -15,15 +15,15 @@ This repository implements a DINO (Distillation of Self-Supervised Learning) mod
 
 ## Training and Usage
 To train the DINO model:
-1. Set up your environment and install required dependencies using [Poetry](https://python-poetry.org/docs/basic-usage/#installing-dependencies)
+1. Set up your environment and install required dependencies using [uv](https://docs.astral.sh/uv/) (`uv sync`).
 2. Configure your model and dataset paths in the YAML files in the `configs` folder.
-3. Run `train.py` with the desired configuration file.
+3. Run `uv run python train.py` with the desired configuration file.
 
 ## Evaluation
 To evaluate the DINO model:
-1. Set up your environment and install required dependencies using [Poetry](https://python-poetry.org/docs/basic-usage/#installing-dependencies)
+1. Set up your environment and install required dependencies using [uv](https://docs.astral.sh/uv/) (`uv sync`).
 2. Pick the pretrained model you want to evaluate in `training_output`
-3. Run the `eval.py` with the desired configuration from the CLI command
+3. Run `uv run python eval.py` with the desired configuration from the CLI command
 
 ## References
 For more information on the underlying concepts and methodologies, refer to the original paper: [Emerging Properties in Self-Supervised Vision Transformers](https://arxiv.org/pdf/2104.14294.pdf).

@@ -1,7 +1,7 @@
-curl -sSL https://install.python-poetry.org | python3 -
+curl -LsSf https://astral.sh/uv/install.sh | sh
 
-export PATH="/root/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH"
 
-poetry install --no-root
+uv sync --no-dev
 
-poetry run python main.py
+uv run python main.py
