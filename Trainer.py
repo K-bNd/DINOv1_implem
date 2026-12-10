@@ -56,16 +56,19 @@ class Trainer:
             case "adamw":
                 return torch.optim.AdamW(
                     self.model.parameters(),
+                    lr=self.dino_config.start_lr,
                     weight_decay=self.dino_config.weight_decay_start,
                 )
             case "adam":
                 return torch.optim.Adam(
                     self.model.parameters(),
+                    lr=self.dino_config.start_lr,
                     weight_decay=self.dino_config.weight_decay_start,
                 )
             case "sgd":
                 return torch.optim.SGD(
                     self.model.parameters(),
+                    lr=self.dino_config.start_lr,
                     weight_decay=self.dino_config.weight_decay_start,
                 )
             case _:
@@ -75,10 +78,6 @@ class Trainer:
     def _set_scheduler(
         self, scheduler_type: str, nb_iters: int
     ) -> torch.optim.lr_scheduler.LRScheduler:
-        warmup_scheduler = torch.optim.lr_scheduler.LinearLR(
-            self.optimizer,
-            total_iters=self.dino_config.warmup_epochs * nb_iters,
-        )
         match scheduler_type:
             case "cosine":
                 scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
@@ -105,17 +104,29 @@ class Trainer:
             case "step":
                 scheduler = torch.optim.lr_scheduler.StepLR(
                     self.optimizer,
-                    step_size=self.dino_config.lr_step_size,
+                    step_size=self.dino_config.lr_step_size * nb_iters,
                 )
             case _:
                 logging.error(f"Unsupported scheduler: {scheduler_type}")
                 raise ValueError(f"Unsupported scheduler: {scheduler_type}")
-        return torch.optim.lr_scheduler.ChainedScheduler([warmup_scheduler, scheduler])
+        if self.dino_config.warmup_epochs <= 0:
+            return scheduler
+        warmup_iters = self.dino_config.warmup_epochs * nb_iters
+        warmup_scheduler = torch.optim.lr_scheduler.LinearLR(
+            self.optimizer,
+            total_iters=warmup_iters,
+        )
+        return torch.optim.lr_scheduler.SequentialLR(
+            self.optimizer,
+            schedulers=[warmup_scheduler, scheduler],
+            milestones=[warmup_iters],
+        )
 
     def train_one_epoch(self, epoch: int, loop: tqdm, warmup=False) -> None:
         """Train for one epoch"""
         self.loss_fn.update_teacher_temp(epoch)
         for it, (crops, _) in loop:
+            crops = [crop.to(self.device) for crop in crops]
             self.optimizer.zero_grad()
             with torch.autocast(
                 device_type=self.device,
@@ -147,7 +158,7 @@ class Trainer:
             if self.dino_config.lr_scheduler_type != "plateau":
                 self.scheduler.step()
             else:
-                self.scheduler.step(loss)
+                self.scheduler.step(loss.item())
 
             if warmup:
                 loop.set_description(
