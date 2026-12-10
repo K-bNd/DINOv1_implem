@@ -57,27 +57,35 @@ def train_from_checkpoint(
         OSError: If there's an error loading the checkpoint file.
     """
     try:
-        checkpoint = torch.load(get_latest_file(checkpoint_path))
+        checkpoint = torch.load(
+            get_latest_file(checkpoint_path),
+            map_location=device,
+            weights_only=False,
+        )
     except OSError as err:
         raise OSError(f"Error loading checkpoint file: {err}") from err
 
+    dino_config = ConfigDINO(**checkpoint["dino_config"])
+    dino_head_config = ConfigDINO_Head(**checkpoint["dino_head_config"])
+    dataset_config = ConfigDataset(**checkpoint["dataset_config"])
+
     run = wandb.init(
         project="DINOv1",
-        config=configs["dino_config"].model_dump()
-        | configs["dino_head_config"].model_dump()
-        | configs["dataset_config"].model_dump()
+        config=dino_config.model_dump()
+        | dino_head_config.model_dump()
+        | dataset_config.model_dump()
         | {"device": device},
         resume="allow",
         id=checkpoint["run_id"],
     )
 
     trainer = Trainer(
-        run._run_id,
-        configs["dino_config"],
-        configs["dino_head_config"],
-        configs["dataset_config"],
-        checkpoint_path,
-        checkpoint_freq,
+        run.id,
+        dino_config,
+        dino_head_config,
+        dataset_config,
+        checkpoint["checkpoint_path"],
+        checkpoint["checkpoint_freq"],
         device=device,
     )
 
@@ -87,19 +95,14 @@ def train_from_checkpoint(
     trainer.scheduler.load_state_dict(checkpoint["scheduler"])
     trainer.training_dtype = checkpoint["training_dtype"]
     trainer.amp_enabled = checkpoint["amp_enabled"]
-    trainer.dataset_config = ConfigDataset(**checkpoint["dataset_config"])
-    trainer.dino_config = ConfigDINO(**checkpoint["dino_config"])
-    trainer.dino_head_config = ConfigDINO_Head(**checkpoint["dino_head_config"])
     trainer.loss_fn.center = checkpoint["loss_center"]
-    trainer.checkpoint_path = checkpoint["checkpoint_path"]
-    trainer.checkpoint_freq = checkpoint["checkpoint_freq"]
 
     start_time = time.time()
 
-    trainer.train(warmup=False, start_epoch=checkpoint["epoch"])
+    trainer.train(warmup=False, start_epoch=checkpoint["epoch"] + 1)
 
     model_dir = os.path.join(
-        save_path, f"{configs['dataset_config'].name}_{run._run_id}"
+        save_path, f"{trainer.dataset_config.name}_{run.id}"
     )
 
     save_training_data(trainer, model_dir)
@@ -155,7 +158,7 @@ def train(
     )
 
     trainer = Trainer(
-        run._run_id,
+        run.id,
         configs["dino_config"],
         configs["dino_head_config"],
         configs["dataset_config"],
@@ -169,7 +172,7 @@ def train(
     trainer.train()
 
     model_dir = os.path.join(
-        save_path, f"{configs['dataset_config'].name}_{run._run_id}"
+        save_path, f"{configs['dataset_config'].name}_{run.id}"
     )
 
     save_training_data(trainer, model_dir)
@@ -215,8 +218,7 @@ if __name__ == "__main__":
 
     parser.add_argument(
         "--start-from-checkpoint",
-        type=bool,
-        default=False,
+        action="store_true",
         help="Resume training from latest checkpoint",
     )
 
