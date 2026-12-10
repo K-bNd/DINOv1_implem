@@ -101,8 +101,8 @@ def cosine_scheduler(
         float: The value for the current iteration.
     """
     return (
-        initial_value
-        + (final_value - initial_value)
+        final_value
+        + (initial_value - final_value)
         * (1 + math.cos(math.pi * iters / total_iterations))
         / 2
     )
