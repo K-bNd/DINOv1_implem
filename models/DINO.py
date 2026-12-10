@@ -33,6 +33,11 @@ class DINO(nn.Module):
         self.teacher_backbone.load_state_dict(self.student_backbone.state_dict())
         self.teacher_head.load_state_dict(self.student_head.state_dict())
 
+        for param in self.teacher_backbone.parameters():
+            param.requires_grad = False
+        for param in self.teacher_head.parameters():
+            param.requires_grad = False
+
     def _init_backbone(
         self,
     ) -> tuple[nn.Module, nn.Module]:
@@ -151,23 +156,19 @@ class DINO(nn.Module):
             self.teacher_momentum_end,
         )
         with torch.no_grad():
-            for (student_ps_backbone, teacher_ps_backbone), (
-                student_ps_head,
-                teacher_ps_head,
-            ) in zip(
-                zip(
-                    self.student_backbone.parameters(),
-                    self.teacher_backbone.parameters(),
-                ),
-                zip(self.student_head.parameters(), self.teacher_head.parameters()),
+            for student_ps, teacher_ps in zip(
+                self.student_backbone.parameters(),
+                self.teacher_backbone.parameters(),
             ):
-                teacher_ps_backbone.data = (
-                    teacher_ps_backbone.data * (1 - teacher_momentum)
-                    + student_ps_backbone.data * teacher_momentum
+                teacher_ps.data.mul_(teacher_momentum).add_(
+                    student_ps.data, alpha=1 - teacher_momentum
                 )
-                teacher_ps_head.data = (
-                    teacher_ps_head.data * (1 - teacher_momentum)
-                    + student_ps_head.data * teacher_momentum
+            for student_ps, teacher_ps in zip(
+                self.student_head.parameters(),
+                self.teacher_head.parameters(),
+            ):
+                teacher_ps.data.mul_(teacher_momentum).add_(
+                    student_ps.data, alpha=1 - teacher_momentum
                 )
 
     def _student_forward(self, crops: list) -> torch.Tensor:
@@ -188,6 +189,7 @@ class DINO(nn.Module):
 
         return self.student_head(output)
 
+    @torch.no_grad()
     def _teacher_forward(self, global_crops: torch.Tensor) -> torch.Tensor:
         x = self.teacher_backbone(global_crops)
         x = self.teacher_head(x)
