@@ -13,31 +13,35 @@ from utils import init_dataloader
 from configs.config_models import ConfigDINO, ConfigDINO_Head, ConfigDataset
 
 
-def extract_model(path: str):
+def extract_model(path: str, device: str | None = None):
     """
     Extract the necessary information for evaluation run
     based on training run files.
 
     Args:
         path (str): The path to folder that contains config files and models
+        device (str, optional): Device to load the model onto. Defaults to CUDA if available, else CPU.
 
     Returns:
         DINO: complete model ready for evaluation
     """
+    if device is None:
+        device = "cuda" if torch.cuda.is_available() else "cpu"
 
-    config_dataset: dict = json.load(open(os.path.join(path, "ConfigDataset.json")))
-    config_dino_head: dict = json.load(
-        open(os.path.join(path, "ConfigDINO_Head.json"))
-    )
-    config_dino: dict = json.load(open(os.path.join(path, "ConfigDINO.json")))
+    with open(os.path.join(path, "ConfigDataset.json")) as f:
+        config_dataset: dict = json.load(f)
+    with open(os.path.join(path, "ConfigDINO_Head.json")) as f:
+        config_dino_head: dict = json.load(f)
+    with open(os.path.join(path, "ConfigDINO.json")) as f:
+        config_dino: dict = json.load(f)
 
     model = DINO(
         ConfigDINO(**config_dino),
         ConfigDINO_Head(**config_dino_head),
         ConfigDataset(**config_dataset),
-    )
+    ).to(device)
     model.student_backbone.load_state_dict(
-        torch.load(os.path.join(path, "student_backbone.pt"))
+        torch.load(os.path.join(path, "student_backbone.pt"), map_location=device)
     )
 
     model.eval()
@@ -77,7 +81,10 @@ class Evaluator:
             ]
         )
         with torch.no_grad():
-            res = self.model(torch.unsqueeze(transform(image), dim=0), training=False)
+            res = self.model(
+                torch.unsqueeze(transform(image), dim=0).to(self.device),
+                training=False,
+            )
             _, dim = res.shape
         return res.reshape(dim)
 
@@ -91,7 +98,7 @@ class Evaluator:
                 acc = self.eval_linear()
                 print(f"Linear classifier accuracy: {acc}")
             case _:
-                raise None
+                raise ValueError(f"Unsupported evaluation method: {name}")
 
         return acc
 
@@ -128,7 +135,7 @@ class Evaluator:
         backbone_dim = self.model.model_config.out_dim
         model = LinearClassifier(
             dim=backbone_dim, nb_classes=self.model.dataset_config.num_classes
-        )
+        ).to(self.device)
         model.train()
         optimizer = torch.optim.SGD(model.parameters(), lr=0.01)
         criterion = nn.CrossEntropyLoss()
@@ -143,6 +150,7 @@ class Evaluator:
             loop.set_description(f"Epoch [{epoch}/{epochs}]")
 
             for imgs, target in loop:
+                imgs, target = imgs.to(self.device), target.to(self.device)
                 optimizer.zero_grad()
                 outputs = model(imgs)
                 loss = criterion(outputs, target)
@@ -154,6 +162,19 @@ class Evaluator:
                         "accuracy": self.accuracy(outputs, target).item(),
                     }
                 )
+
+        model.eval()
+        correct = 0
+        total = 0
+        with torch.no_grad():
+            for imgs, target in self.test_dataloader:
+                imgs, target = imgs.to(self.device), target.to(self.device)
+                outputs = model(imgs)
+                preds = outputs.argmax(dim=1)
+                correct += (preds == target).sum().item()
+                total += target.size(0)
+
+        return correct / total if total > 0 else 0.0
 
 
 if __name__ == "__main__":
@@ -179,6 +200,6 @@ if __name__ == "__main__":
     device = "cuda" if torch.cuda.is_available() else "cpu"
     torch.set_default_device(device)
 
-    dino_model: DINO = extract_model(args["model_folder"])
+    dino_model: DINO = extract_model(args["model_folder"], device=device)
     evaluator = Evaluator(dino_model, args, device)
     evaluator.eval(args["eval_name"])
