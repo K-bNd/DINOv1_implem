@@ -21,7 +21,7 @@ epochs: 100
 batch_size: 128
 start_lr: 5e-4
 min_lr: 1e-6
-weight_decay: 0.04
+weight_decay_start: 0.04
 weight_decay_end: 0.4
 lr_step_size: 10
 
