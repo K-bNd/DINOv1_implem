@@ -21,8 +21,8 @@ class DINO_Head(nn.Module):
         ]
 
         if config.use_bn:
-            layers.insert(nn.BatchNorm1d(self.hidden_dim), 1)
-            layers.insert(nn.BatchNorm1d(self.hidden_dim), 4)
+            layers.insert(1, nn.BatchNorm1d(self.hidden_dim))
+            layers.insert(4, nn.BatchNorm1d(self.hidden_dim))
 
         self.mlp = nn.Sequential(*layers)
         self.apply(self._init_weights)
