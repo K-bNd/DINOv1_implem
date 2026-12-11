@@ -27,6 +27,7 @@ class ConfigDINO(BaseModel):
     lr_cycle_epochs: int = 20
     lr_cycle_mult: int = 1
     num_workers: int = 4
+    pin_memory: Optional[bool] = None
 
 
 class ConfigDINO_Head(BaseModel):

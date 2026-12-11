@@ -149,7 +149,7 @@ def init_dataloader(
         num_workers (int, optional): Number of subprocesses to use for data loading.
             Defaults to 0.
         pin_memory (bool | None, optional): Whether to copy tensors into CUDA pinned
-            memory. Defaults to True when device is not "cpu".
+            memory. Defaults to True when device starts with "cuda" and num_workers > 0.
 
     Returns:
         List[DataLoader]: A list containing two DataLoaders: one for the training set
@@ -227,7 +227,7 @@ def init_dataloader(
             )
 
     if pin_memory is None:
-        pin_memory = device != "cpu"
+        pin_memory = device.startswith("cuda") and num_workers > 0
     persistent_workers = num_workers > 0
 
     train_dataloader = DataLoader(

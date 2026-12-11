@@ -40,6 +40,7 @@ class Trainer:
             self.device,
             transforms=DataTransformDINO(dataset_config, dino_config),
             num_workers=self.dino_config.num_workers,
+            pin_memory=self.dino_config.pin_memory,
         )
 
         self.scheduler = self._set_scheduler(
