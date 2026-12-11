@@ -230,7 +230,7 @@ def init_dataloader(
         train_dataset,
         batch_size,
         shuffle=True,
-        generator=torch.Generator(device=device),
+        generator=torch.Generator(),
         num_workers=num_workers,
         pin_memory=pin_memory,
         persistent_workers=persistent_workers,

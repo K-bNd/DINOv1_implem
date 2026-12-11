@@ -50,7 +50,7 @@ class Trainer:
             len(self.dataloader),  # type: ignore
         )
 
-        self.loss_fn = DINO_Loss(dino_config, dino_head_config.out_dim)
+        self.loss_fn = DINO_Loss(dino_config, dino_head_config.out_dim).to(device)
         self.amp_enabled = self.device != "cpu"
         self.training_dtype = torch.float16 if self.amp_enabled else torch.bfloat16
         self.scaler = torch.amp.GradScaler(self.device, enabled=self.amp_enabled)
