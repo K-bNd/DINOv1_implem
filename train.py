@@ -140,7 +140,6 @@ def train(
     set_cuda_seed(configs["dino_config"].seed)
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    torch.set_default_device(device)
 
     if start_from_checkpoint:
         train_from_checkpoint(

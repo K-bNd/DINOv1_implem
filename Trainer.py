@@ -31,7 +31,7 @@ class Trainer:
         self.checkpoint_path = checkpoint_path
         self.checkpoint_freq = checkpoint_freq
 
-        self.model = DINO(dino_config, dino_head_config, dataset_config)
+        self.model = DINO(dino_config, dino_head_config, dataset_config).to(self.device)
         wandb.watch(self.model)
 
         self.optimizer = self._init_optimizer(dino_config.optimizer)
@@ -53,7 +53,7 @@ class Trainer:
         self.loss_fn = DINO_Loss(dino_config, dino_head_config.out_dim)
         self.amp_enabled = self.device != "cpu"
         self.training_dtype = torch.float16 if self.amp_enabled else torch.bfloat16
-        self.scaler = torch.cuda.amp.GradScaler(enabled=self.amp_enabled)
+        self.scaler = torch.amp.GradScaler(self.device, enabled=self.amp_enabled)
 
     def _init_optimizer(self, optimizer_type: str) -> Optimizer:
         """Initialize optimizer"""
