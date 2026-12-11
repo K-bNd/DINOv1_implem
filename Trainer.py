@@ -83,11 +83,14 @@ class Trainer:
     def _set_scheduler(
         self, scheduler_type: str, nb_iters: int
     ) -> torch.optim.lr_scheduler.LRScheduler:
+        main_iters = max(
+            1, (self.dino_config.epochs - max(0, self.dino_config.warmup_epochs)) * nb_iters
+        )
         match scheduler_type:
             case "cosine":
                 scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
                     self.optimizer,
-                    T_max=self.dino_config.epochs * nb_iters,
+                    T_max=main_iters,
                     eta_min=self.dino_config.min_lr,
                 )
             case "linear":
@@ -95,7 +98,7 @@ class Trainer:
                     self.optimizer,
                     start_factor=1.0,
                     end_factor=self.dino_config.batch_size / 256,
-                    total_iters=self.dino_config.epochs * nb_iters,
+                    total_iters=main_iters,
                 )
             case "plateau":
                 scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
@@ -163,6 +166,7 @@ class Trainer:
                 {
                     "loss": loss.item(),
                     "weight_decay": self.optimizer.param_groups[0]["weight_decay"],
+                    "teacher_temp": float(self.loss_fn.teacher_temp),
                     "lr": self.scheduler.get_last_lr()[0]
                     if self.dino_config.lr_scheduler_type != "plateau"
                     else next(group["lr"] for group in self.optimizer.param_groups),
@@ -186,32 +190,20 @@ class Trainer:
                 }
             )
 
-    def warmup_train(self):
-        """Warmup training run with linear lr scheduler"""
-        for warmup_epoch in range(self.dino_config.warmup_epochs):
-            loop = tqdm(
-                enumerate(self.dataloader),  # type: ignore
-                desc="Warmup training",
-                total=len(self.dataloader),  # type: ignore
-                ascii=True,
-            )
-            self.train_one_epoch(warmup_epoch, loop, warmup=True)
-        logging.info("Warmup done !\n")
-
     def train(self, warmup=True, start_epoch=0):
         """
         Train the model using given parameters and cosine scheduler.
         """
         self.model.train()
-        if warmup:
-            self.warmup_train()
         for epoch in range(start_epoch, self.dino_config.epochs):
+            is_warmup = warmup and epoch < self.dino_config.warmup_epochs
             loop = tqdm(
                 enumerate(self.dataloader),  # type: ignore
-                desc="Training",
+                desc="Warmup training" if is_warmup else "Training",
                 total=len(self.dataloader),  # type: ignore
+                ascii=is_warmup,
             )
-            self.train_one_epoch(epoch, loop)
+            self.train_one_epoch(epoch, loop, warmup=is_warmup)
 
             if epoch % self.checkpoint_freq == 0:
                 self.save_checkpoint(epoch)
