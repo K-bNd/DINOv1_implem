@@ -131,7 +131,7 @@ class DINO(nn.Module):
                     num_heads=12,
                 )
             case _:
-                if self.backbone_type in torchvision_models.__dict__.keys():
+                if self.backbone_type in torchvision_models.__dict__:
                     student = torchvision_models.__dict__[self.backbone_type]()
                     teacher = torchvision_models.__dict__[self.backbone_type]()
                     embed_dim = student.fc.weight.shape[1]

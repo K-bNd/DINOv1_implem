@@ -304,7 +304,9 @@ class DataTransformDINO:
                     interpolation=v2_transforms.InterpolationMode.BICUBIC,
                 ),
                 flip_and_color_jitter,
-                get_random_apply([v2_transforms.GaussianBlur(7)], prob=0.1),
+                get_random_apply(
+                    [v2_transforms.GaussianBlur(7)], prob=0.1
+                ),  # TODO: magic number
                 v2_transforms.RandomSolarize(128, p=0.2),
                 normalize,
             ]
@@ -320,7 +322,9 @@ class DataTransformDINO:
                     interpolation=v2_transforms.InterpolationMode.BICUBIC,
                 ),
                 flip_and_color_jitter,
-                get_random_apply([v2_transforms.GaussianBlur(7)], prob=0.5),
+                get_random_apply(
+                    [v2_transforms.GaussianBlur(7)], prob=0.5
+                ),  # TODO: magic number
                 normalize,
             ]
         )

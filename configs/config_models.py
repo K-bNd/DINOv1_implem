@@ -7,9 +7,11 @@ class ConfigDINO(BaseModel):
     patch_size: int = 16
     backbone_model: str = "vit_tiny"
     img_size: int | None = None
-    out_dim: int | None = 192
+    out_dim: int = 192
     optimizer: str = "adamw"
-    lr_scheduler_type: Literal["cosine", "linear", "plateau", "step", "cyclic"] = "linear"
+    lr_scheduler_type: Literal["cosine", "linear", "plateau", "step", "cyclic"] = (
+        "linear"
+    )
     warmup_epochs: int = 10
     teacher_temp_start: float = 0.04
     teacher_temp_end: float = 0.07
