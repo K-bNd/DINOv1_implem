@@ -1,15 +1,17 @@
-from typing import Callable
-from pydantic import BaseModel, ValidationError
-import torch
-import torch.nn as nn
-import torchvision.transforms.v2 as v2_transforms
-import torchvision
-import warnings
-import os
 import math
-from yaml import load, FullLoader
-from configs.config_models import ConfigDINO, ConfigDINO_Head, ConfigDataset
+import os
+import warnings
+from collections.abc import Callable
+
+import torch
+import torchvision
+import torchvision.transforms.v2 as v2_transforms
+from pydantic import BaseModel, ValidationError
+from torch import nn
 from torch.utils.data import DataLoader
+from yaml import FullLoader, load
+
+from configs.config_models import ConfigDataset, ConfigDINO, ConfigDINO_Head
 
 
 def save_config(path: str, model: BaseModel) -> str:
@@ -74,7 +76,7 @@ def get_latest_file(folder_path):
     """
     files = os.listdir(folder_path)
     if not files:
-        raise FileNotFoundError(f"No checkpoint files found at given path")
+        raise FileNotFoundError("No checkpoint files found at given path")
     latest_file = max(
         files, key=lambda f: os.path.getmtime(os.path.join(folder_path, f))
     )
@@ -159,9 +161,7 @@ def init_dataloader(
     test_dataset = None
     match dataset_name:
         case "CIFAR10":
-            warnings.warn(
-                f"Current transformations are adapted to the ImageNet dataset"
-            )
+            warnings.warn("Current transformations are adapted to the ImageNet dataset")
             train_dataset = torchvision.datasets.CIFAR10(
                 root,
                 train=True,
@@ -175,9 +175,7 @@ def init_dataloader(
                 transform=transforms,
             )
         case "CIFAR100":
-            warnings.warn(
-                f"Current transformations are adapted to the ImageNet dataset"
-            )
+            warnings.warn("Current transformations are adapted to the ImageNet dataset")
             train_dataset = torchvision.datasets.CIFAR100(
                 root,
                 train=True,
@@ -218,9 +216,7 @@ def init_dataloader(
                 root, split="test", download=True, transform=transforms
             )
         case _:
-            warnings.warn(
-                f"Unsupported dataset detected, will try to load it from disk"
-            )
+            warnings.warn("Unsupported dataset detected, will try to load it from disk")
             train_dataset = torchvision.datasets.ImageFolder(
                 root,
                 transform=transforms,

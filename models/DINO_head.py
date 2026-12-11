@@ -1,5 +1,6 @@
-import torch.nn as nn
 import torch.nn.functional as F
+from torch import nn
+
 from configs.config_models import ConfigDINO_Head
 
 

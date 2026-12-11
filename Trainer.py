@@ -1,10 +1,12 @@
 import logging
 import os
+
 import torch
 import wandb
-from configs.config_models import ConfigDINO, ConfigDINO_Head, ConfigDataset
 from torch.optim import Optimizer
 from tqdm import tqdm
+
+from configs.config_models import ConfigDataset, ConfigDINO, ConfigDINO_Head
 from models.DINO import DINO
 from models.DINO_loss import DINO_Loss
 from utils import DataTransformDINO, cosine_scheduler, init_dataloader
@@ -44,11 +46,12 @@ class Trainer:
         )
 
         self.scheduler = self._set_scheduler(
-            self.dino_config.lr_scheduler_type, len(self.dataloader)
+            self.dino_config.lr_scheduler_type,
+            len(self.dataloader),  # type: ignore
         )
 
         self.loss_fn = DINO_Loss(dino_config, dino_head_config.out_dim)
-        self.amp_enabled = True if self.device != "cpu" else False
+        self.amp_enabled = self.device != "cpu"
         self.training_dtype = torch.float16 if self.amp_enabled else torch.bfloat16
         self.scaler = torch.cuda.amp.GradScaler(enabled=self.amp_enabled)
 
@@ -100,7 +103,7 @@ class Trainer:
                     mode="min",
                     factor=0.1,
                     patience=5 * nb_iters,
-                    min_lr=self.dino_config.min_lr
+                    min_lr=self.dino_config.min_lr,
                 )
                 return scheduler
             case "step":
@@ -160,7 +163,9 @@ class Trainer:
                 {
                     "loss": loss.item(),
                     "weight_decay": self.optimizer.param_groups[0]["weight_decay"],
-                    "lr": self.scheduler.get_last_lr()[0] if self.dino_config.lr_scheduler_type != "plateau" else [group['lr'] for group in self.optimizer.param_groups][0],
+                    "lr": self.scheduler.get_last_lr()[0]
+                    if self.dino_config.lr_scheduler_type != "plateau"
+                    else [group["lr"] for group in self.optimizer.param_groups][0],
                 }
             )
 
@@ -185,9 +190,9 @@ class Trainer:
         """Warmup training run with linear lr scheduler"""
         for warmup_epoch in range(self.dino_config.warmup_epochs):
             loop = tqdm(
-                enumerate(self.dataloader),
+                enumerate(self.dataloader),  # type: ignore
                 desc="Warmup training",
-                total=len(self.dataloader),
+                total=len(self.dataloader),  # type: ignore
                 ascii=True,
             )
             self.train_one_epoch(warmup_epoch, loop, warmup=True)
@@ -202,7 +207,9 @@ class Trainer:
             self.warmup_train()
         for epoch in range(start_epoch, self.dino_config.epochs):
             loop = tqdm(
-                enumerate(self.dataloader), desc="Training", total=len(self.dataloader)
+                enumerate(self.dataloader),  # type: ignore
+                desc="Training",
+                total=len(self.dataloader),  # type: ignore
             )
             self.train_one_epoch(epoch, loop)
 

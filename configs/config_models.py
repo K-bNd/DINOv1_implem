@@ -1,12 +1,13 @@
-from typing import Literal, Optional
+from typing import Literal
+
 from pydantic import BaseModel
 
 
 class ConfigDINO(BaseModel):
     patch_size: int = 16
     backbone_model: str = "vit_tiny"
-    img_size: Optional[int] = None
-    out_dim: Optional[int] = 192
+    img_size: int | None = None
+    out_dim: int | None = 192
     optimizer: str = "adamw"
     lr_scheduler_type: Literal["cosine", "linear", "plateau", "step", "cyclic"] = "linear"
     warmup_epochs: int = 10
@@ -27,7 +28,7 @@ class ConfigDINO(BaseModel):
     lr_cycle_epochs: int = 20
     lr_cycle_mult: int = 1
     num_workers: int = 4
-    pin_memory: Optional[bool] = None
+    pin_memory: bool | None = None
 
 
 class ConfigDINO_Head(BaseModel):

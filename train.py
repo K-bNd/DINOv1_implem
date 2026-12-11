@@ -1,13 +1,15 @@
+import argparse
 import datetime
 import os
 import time
+
 import torch
-from torch.cuda import manual_seed_all as set_cuda_seed
-import argparse
 import wandb
-from configs.config_models import ConfigDINO, ConfigDINO_Head, ConfigDataset
-from utils import get_configs, get_latest_file, save_config
+from torch.cuda import manual_seed_all as set_cuda_seed
+
+from configs.config_models import ConfigDataset, ConfigDINO, ConfigDINO_Head
 from Trainer import Trainer
+from utils import get_configs, get_latest_file, save_config
 
 
 def save_training_data(trainer: Trainer, save_path: str) -> None:
@@ -101,9 +103,7 @@ def train_from_checkpoint(
 
     trainer.train(warmup=False, start_epoch=checkpoint["epoch"] + 1)
 
-    model_dir = os.path.join(
-        save_path, f"{trainer.dataset_config.name}_{run.id}"
-    )
+    model_dir = os.path.join(save_path, f"{trainer.dataset_config.name}_{run.id}")
 
     save_training_data(trainer, model_dir)
 
@@ -171,9 +171,7 @@ def train(
 
     trainer.train()
 
-    model_dir = os.path.join(
-        save_path, f"{configs['dataset_config'].name}_{run.id}"
-    )
+    model_dir = os.path.join(save_path, f"{configs['dataset_config'].name}_{run.id}")
 
     save_training_data(trainer, model_dir)
 

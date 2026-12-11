@@ -1,16 +1,18 @@
 import argparse
-from sklearn.neighbors import KNeighborsClassifier
-import numpy as np
-import torch
-import torch.nn as nn
-from tqdm import tqdm
-from sklearn.metrics import accuracy_score
-import torchvision.transforms.v2 as v2_transforms
 import json
 import os
+
+import numpy as np
+import torch
+import torchvision.transforms.v2 as v2_transforms
+from sklearn.metrics import accuracy_score
+from sklearn.neighbors import KNeighborsClassifier
+from torch import nn
+from tqdm import tqdm
+
+from configs.config_models import ConfigDataset, ConfigDINO, ConfigDINO_Head
 from models.DINO import DINO
 from utils import init_dataloader
-from configs.config_models import ConfigDINO, ConfigDINO_Head, ConfigDataset
 
 
 def extract_model(path: str, device: str | None = None):
@@ -51,7 +53,7 @@ def extract_model(path: str, device: str | None = None):
 
 class LinearClassifier(nn.Module):
     def __init__(self, dim, nb_classes=10) -> None:
-        super(LinearClassifier, self).__init__()
+        super().__init__()
         self.dim = dim
         self.nb_classes = nb_classes
         self.model = nn.Linear(dim, nb_classes)

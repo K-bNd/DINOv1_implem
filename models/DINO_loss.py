@@ -1,13 +1,14 @@
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
 import numpy as np
+import torch
+import torch.nn.functional as F
+from torch import nn
+
 from configs.config_models import ConfigDINO
 
 
 class DINO_Loss(nn.Module):
     def __init__(self, config: ConfigDINO, out_dim: int):
-        super(DINO_Loss, self).__init__()
+        super().__init__()
 
         self.out_dim = out_dim
         self.teacher_temp = config.teacher_temp_start
