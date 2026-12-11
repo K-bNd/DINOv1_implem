@@ -84,7 +84,7 @@ class Trainer:
         self, scheduler_type: str, nb_iters: int
     ) -> torch.optim.lr_scheduler.LRScheduler:
         main_iters = max(
-            1, (self.dino_config.epochs - max(0, self.dino_config.warmup_epochs)) * nb_iters
+            1, (self.dino_config.epochs - self.dino_config.warmup_epochs) * nb_iters
         )
         match scheduler_type:
             case "cosine":
