@@ -132,6 +132,8 @@ def init_dataloader(
     batch_size: int,
     device: str,
     transforms: Callable | None = None,
+    num_workers: int = 0,
+    pin_memory: bool | None = None,
 ) -> list[torch.utils.data.DataLoader | None]:
     """
     Initializes dataloaders for training and testing datasets.
@@ -144,6 +146,10 @@ def init_dataloader(
         device (str): The device to use for training ("cuda" or "cpu").
         transforms (Callable, optional): A function or callable object that performs
             transformations on the loaded data samples. Defaults to None.
+        num_workers (int, optional): Number of subprocesses to use for data loading.
+            Defaults to 0.
+        pin_memory (bool | None, optional): Whether to copy tensors into CUDA pinned
+            memory. Defaults to True when device starts with "cuda" and num_workers > 0.
 
     Returns:
         List[DataLoader]: A list containing two DataLoaders: one for the training set
@@ -220,11 +226,18 @@ def init_dataloader(
                 transform=transforms,
             )
 
+    if pin_memory is None:
+        pin_memory = device.startswith("cuda") and num_workers > 0
+    persistent_workers = num_workers > 0
+
     train_dataloader = DataLoader(
         train_dataset,
         batch_size,
         shuffle=True,
         generator=torch.Generator(device=device),
+        num_workers=num_workers,
+        pin_memory=pin_memory,
+        persistent_workers=persistent_workers,
     )
     test_dataloader = (
         DataLoader(
@@ -232,6 +245,9 @@ def init_dataloader(
             batch_size,
             shuffle=False,
             generator=torch.Generator(device=device),
+            num_workers=num_workers,
+            pin_memory=pin_memory,
+            persistent_workers=persistent_workers,
         )
         if test_dataset is not None
         else None

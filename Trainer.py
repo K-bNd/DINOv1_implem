@@ -39,6 +39,8 @@ class Trainer:
             self.dino_config.batch_size,
             self.device,
             transforms=DataTransformDINO(dataset_config, dino_config),
+            num_workers=self.dino_config.num_workers,
+            pin_memory=self.dino_config.pin_memory,
         )
 
         self.scheduler = self._set_scheduler(
@@ -105,6 +107,13 @@ class Trainer:
                 scheduler = torch.optim.lr_scheduler.StepLR(
                     self.optimizer,
                     step_size=self.dino_config.lr_step_size * nb_iters,
+                )
+            case "cyclic":
+                scheduler = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(
+                    self.optimizer,
+                    T_0=max(1, self.dino_config.lr_cycle_epochs) * nb_iters,
+                    T_mult=max(1, self.dino_config.lr_cycle_mult),
+                    eta_min=self.dino_config.min_lr,
                 )
             case _:
                 logging.error(f"Unsupported scheduler: {scheduler_type}")
