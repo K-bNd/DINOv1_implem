@@ -15,6 +15,7 @@ class ConfigDINO(BaseModel):
     warmup_epochs: int = 10
     teacher_temp_start: float = 0.04
     teacher_temp_end: float = 0.07
+    teacher_temp_epochs: int = 30  # length of cosine schedule for teacher temperature
     student_temp: float = 0.1
     teacher_momentum_start: float = 0.996
     teacher_momentum_end: float = 1

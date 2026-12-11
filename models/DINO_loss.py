@@ -17,7 +17,7 @@ class DINO_Loss(nn.Module):
                 np.linspace(
                     config.teacher_temp_start,
                     config.teacher_temp_end,
-                    config.warmup_epochs,
+                    config.teacher_temp_epochs,
                 ),
                 np.ones(max(0, config.epochs - config.warmup_epochs))
                 * config.teacher_temp_end,
