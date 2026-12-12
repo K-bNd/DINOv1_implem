@@ -165,6 +165,7 @@ class Trainer:
             wandb.log(
                 {
                     "loss": loss.item(),
+                    "kl_div": self.loss_fn.last_kl_div,
                     "weight_decay": self.optimizer.param_groups[0]["weight_decay"],
                     "teacher_temp": float(self.loss_fn.teacher_temp),
                     "lr": self.scheduler.get_last_lr()[0]
