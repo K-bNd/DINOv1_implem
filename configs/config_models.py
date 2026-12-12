@@ -32,6 +32,10 @@ class ConfigDINO(BaseModel):
     lr_cycle_mult: int = 1
     num_workers: int = 4
     pin_memory: bool | None = None
+    eval_freq: int = 10
+    eval_type: Literal["knn", "linear", "both"] = "knn"
+    eval_knn_k: int = 20
+    eval_linear_epochs: int = 20
 
 
 class ConfigDINO_Head(BaseModel):

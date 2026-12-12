@@ -1,5 +1,6 @@
 import logging
 import os
+import warnings
 
 import torch
 import wandb
@@ -7,6 +8,7 @@ from torch.optim import Optimizer
 from tqdm import tqdm
 
 from configs.config_models import ConfigDataset, ConfigDINO, ConfigDINO_Head
+from eval import Evaluator
 from models.DINO import DINO
 from models.DINO_loss import DINO_Loss
 from utils import DataTransformDINO, cosine_scheduler, init_dataloader
@@ -54,6 +56,7 @@ class Trainer:
         self.amp_enabled = self.device != "cpu"
         self.training_dtype = torch.float16 if self.amp_enabled else torch.bfloat16
         self.scaler = torch.amp.GradScaler(self.device, enabled=self.amp_enabled)
+        self._evaluator: Evaluator | None = None
 
     def _init_optimizer(self, optimizer_type: str) -> Optimizer:
         """Initialize optimizer"""
@@ -191,6 +194,33 @@ class Trainer:
                 }
             )
 
+    def evaluate(self, epoch: int) -> dict[str, float]:
+        """Run periodic evaluation on the student backbone and log metrics to W&B."""
+        if self._evaluator is None:
+            self._evaluator = Evaluator(
+                self.model,
+                device=self.device,
+                batch_size=self.dino_config.batch_size,
+                num_workers=self.dino_config.num_workers,
+                pin_memory=self.dino_config.pin_memory,
+                knn_k=self.dino_config.eval_knn_k,
+                linear_epochs=self.dino_config.eval_linear_epochs,
+                show_progress=False,
+            )
+        if self._evaluator.test_dataloader is None:
+            warnings.warn(
+                f"Skipping evaluation for dataset '{self.dataset_config.name}': no test/validation split available."
+            )
+            return {}
+
+        result = self._evaluator.eval(self.dino_config.eval_type)
+        if isinstance(result, dict):
+            metrics = {f"eval/{k}_acc": v for k, v in result.items()}
+        else:
+            metrics = {f"eval/{self.dino_config.eval_type}_acc": float(result)}
+        wandb.log({"eval/epoch": epoch + 1, **metrics})
+        return metrics
+
     def train(self, warmup=True, start_epoch=0):
         """
         Train the model using given parameters and cosine scheduler.
@@ -205,6 +235,12 @@ class Trainer:
                 ascii=is_warmup,
             )
             self.train_one_epoch(epoch, loop, warmup=is_warmup)
+
+            if (
+                self.dino_config.eval_freq > 0
+                and (epoch + 1) % self.dino_config.eval_freq == 0
+            ):
+                self.evaluate(epoch)
 
             if epoch % self.checkpoint_freq == 0:
                 self.save_checkpoint(epoch)

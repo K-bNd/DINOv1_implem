@@ -1,13 +1,15 @@
 import argparse
 import json
 import os
+from typing import Literal
 
-import numpy as np
 import torch
+import torch.nn.functional as F
 import torchvision.transforms.v2 as v2_transforms
 from sklearn.metrics import accuracy_score
 from sklearn.neighbors import KNeighborsClassifier
 from torch import nn
+from torch.utils.data import DataLoader, TensorDataset
 from tqdm import tqdm
 
 from configs.config_models import ConfigDataset, ConfigDINO, ConfigDINO_Head
@@ -15,7 +17,7 @@ from models.DINO import DINO
 from utils import init_dataloader
 
 
-def extract_model(path: str, device: str | None = None):
+def extract_model(path: str, device: str | None = None) -> DINO:
     """
     Extract the necessary information for evaluation run
     based on training run files.
@@ -45,6 +47,11 @@ def extract_model(path: str, device: str | None = None):
     model.student_backbone.load_state_dict(
         torch.load(os.path.join(path, "student_backbone.pt"), map_location=device)
     )
+    teacher_path = os.path.join(path, "teacher_backbone.pt")
+    if os.path.exists(teacher_path):
+        model.teacher_backbone.load_state_dict(
+            torch.load(teacher_path, map_location=device)
+        )
 
     model.eval()
 
@@ -63,98 +70,228 @@ class LinearClassifier(nn.Module):
 
 
 class Evaluator:
-    def __init__(self, model: DINO, config: dict, device: str) -> None:
+    def __init__(
+        self,
+        model: DINO,
+        config: dict | None = None,
+        device: str = "cuda",
+        *,
+        batch_size: int | None = None,
+        num_workers: int | None = None,
+        pin_memory: bool | None = None,
+        knn_k: int | None = None,
+        linear_epochs: int | None = None,
+        show_progress: bool = True,
+    ) -> None:
+        config = config or {}
         self.model = model
         self.config = config
         self.device = device
+        self.batch_size = (
+            batch_size
+            if batch_size is not None
+            else config.get("batch_size", model.model_config.batch_size)
+        )
+        self.num_workers = (
+            num_workers if num_workers is not None else config.get("num_workers", 0)
+        )
+        self.pin_memory = (
+            pin_memory if pin_memory is not None else config.get("pin_memory", None)
+        )
+        self.knn_k = (
+            knn_k
+            if knn_k is not None
+            else config.get("knn_k", model.model_config.eval_knn_k)
+        )
+        self.linear_epochs = (
+            linear_epochs
+            if linear_epochs is not None
+            else config.get("linear_epochs", model.model_config.eval_linear_epochs)
+        )
+        self.show_progress = show_progress
+        self.transform = self._build_transform()
         self.train_dataloader, self.test_dataloader = init_dataloader(
             model.dataset_config.name,
             model.dataset_config.root,
-            config["batch_size"],
+            self.batch_size,
             device,
-            transforms=self.get_datatransform,
+            transforms=self.transform,
+            num_workers=self.num_workers,
+            pin_memory=self.pin_memory,
+            for_eval=True,
         )
 
-    def get_datatransform(self, image):
-        transform = v2_transforms.Compose(
+    def _build_transform(self) -> v2_transforms.Compose:
+        target_size = self.model.dataset_config.img_size
+        transforms_list = []
+        if self.model.model_config.img_size:
+            transforms_list.append(
+                v2_transforms.Resize(
+                    self.model.model_config.img_size,
+                    interpolation=v2_transforms.InterpolationMode.BICUBIC,
+                )
+            )
+        transforms_list.extend(
             [
+                v2_transforms.Resize(
+                    target_size,
+                    interpolation=v2_transforms.InterpolationMode.BICUBIC,
+                ),
+                v2_transforms.CenterCrop(target_size),
                 v2_transforms.ToImage(),
                 v2_transforms.ToDtype(torch.float32, scale=True),
+                v2_transforms.Normalize(
+                    self.model.dataset_config.dataset_means,
+                    self.model.dataset_config.dataset_stds,
+                ),
             ]
         )
-        with torch.no_grad():
-            res = self.model(
-                torch.unsqueeze(transform(image), dim=0).to(self.device),
-                training=False,
-            )
-            _, dim = res.shape
-        return res.reshape(dim)
+        return v2_transforms.Compose(transforms_list)
 
-    def eval(self, name: str) -> float | None:
-        acc = None
+    def _extract_split_features(
+        self, dataloader: DataLoader, split_name: str
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        all_features = []
+        all_targets = []
+        loop = tqdm(
+            dataloader,
+            desc=f"Extracting {split_name} features",
+            total=len(dataloader),
+            disable=not self.show_progress,
+            ascii=True,
+        )
+        for imgs, target in loop:
+            feats = self.model(imgs.to(self.device, non_blocking=True), training=False)
+            if feats.ndim > 2:
+                feats = feats.flatten(start_dim=1)
+            all_features.append(feats.detach().cpu())
+            all_targets.append(torch.as_tensor(target).detach().cpu())
+        return torch.cat(all_features, dim=0), torch.cat(all_targets, dim=0)
+
+    def extract_features(
+        self,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        if self.train_dataloader is None or self.test_dataloader is None:
+            raise ValueError(
+                f"Cannot evaluate dataset '{self.model.dataset_config.name}': no test/validation split available."
+            )
+        was_training = self.model.training
+        self.model.eval()
+        try:
+            with torch.no_grad():
+                train_features, train_targets = self._extract_split_features(
+                    self.train_dataloader, "train"
+                )
+                test_features, test_targets = self._extract_split_features(
+                    self.test_dataloader, "test"
+                )
+        finally:
+            self.model.train(was_training)
+        return train_features, train_targets, test_features, test_targets
+
+    def eval(
+        self, name: Literal["knn", "linear", "both"] | str
+    ) -> float | dict[str, float]:
         match name:
             case "knn":
                 acc = self.eval_knn()
-                print(f"kNN accuracy: {acc}")
+                print(f"kNN accuracy: {acc:.4f}")
+                return acc
             case "linear":
                 acc = self.eval_linear()
-                print(f"Linear classifier accuracy: {acc}")
+                print(f"Linear classifier accuracy: {acc:.4f}")
+                return acc
+            case "both":
+                features = self.extract_features()
+                knn_acc = self.eval_knn(features=features)
+                linear_acc = self.eval_linear(features=features)
+                print(f"kNN accuracy: {knn_acc:.4f}")
+                print(f"Linear classifier accuracy: {linear_acc:.4f}")
+                return {"knn": knn_acc, "linear": linear_acc}
             case _:
                 raise ValueError(f"Unsupported evaluation method: {name}")
 
-        return acc
-
-    def eval_knn(self, n_neighbors=3):
+    def eval_knn(
+        self,
+        n_neighbors: int | None = None,
+        features: tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]
+        | None = None,
+    ) -> float:
         """Measure accuracy with KNN classifiers"""
         print("eval_knn")
-        data = {"X_train": [], "y_train": [], "X_test": [], "y_test": []}
+        if features is None:
+            features = self.extract_features()
+        train_features, train_targets, test_features, test_targets = features
 
-        for name, dataloader in [
-            ("train", self.train_dataloader),
-            ("test", self.test_dataloader),
-        ]:
-            for imgs, target in dataloader:
-                data[f"X_{name}"].append(imgs.detach().cpu().numpy())
-                data[f"y_{name}"].append(target.detach().cpu().numpy())
+        x_train = F.normalize(train_features.float(), dim=-1).numpy()
+        x_test = F.normalize(test_features.float(), dim=-1).numpy()
+        y_train = train_targets.numpy()
+        y_test = test_targets.numpy()
 
-        data = {key: np.concatenate(value) for key, value in data.items()}
-
-        knn = KNeighborsClassifier(n_neighbors=n_neighbors)
-        knn.fit(data["X_train"], data["y_train"])
-        y_pred = knn.predict(data["X_test"])
-        acc = accuracy_score(data["y_test"], y_pred)
-
-        return acc
+        k = min(n_neighbors if n_neighbors is not None else self.knn_k, len(x_train))
+        knn = KNeighborsClassifier(n_neighbors=k, weights="distance", n_jobs=-1)
+        knn.fit(x_train, y_train)
+        y_pred = knn.predict(x_test)
+        return float(accuracy_score(y_test, y_pred))
 
     def accuracy(self, logits, targets):
         y_pred = logits.argmax(dim=1)
         return torch.mean((y_pred == targets).float())
 
-    def eval_linear(self, epochs=20):
+    def eval_linear(
+        self,
+        epochs: int | None = None,
+        features: tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]
+        | None = None,
+    ) -> float:
         """Measure accuracy with linear classifiers"""
         print("eval_linear")
+        if features is None:
+            features = self.extract_features()
+        train_features, train_targets, test_features, test_targets = features
 
-        backbone_dim = self.model.model_config.out_dim
-        model = LinearClassifier(
+        num_epochs = epochs if epochs is not None else self.linear_epochs
+        backbone_dim = train_features.shape[-1]
+        classifier = LinearClassifier(
             dim=backbone_dim, nb_classes=self.model.dataset_config.num_classes
         ).to(self.device)
-        model.train()
-        optimizer = torch.optim.SGD(model.parameters(), lr=0.01)
+        classifier.train()
+        optimizer = torch.optim.SGD(
+            classifier.parameters(),
+            lr=max(0.01 * self.batch_size / 256, 1e-3),
+            momentum=0.9,
+        )
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+            optimizer, T_max=max(1, num_epochs)
+        )
         criterion = nn.CrossEntropyLoss()
 
-        for epoch in range(1, epochs + 1):
+        feat_train_loader = DataLoader(
+            TensorDataset(train_features, train_targets),
+            batch_size=self.batch_size,
+            shuffle=True,
+        )
+        feat_test_loader = DataLoader(
+            TensorDataset(test_features, test_targets),
+            batch_size=self.batch_size,
+            shuffle=False,
+        )
+
+        for epoch in range(1, num_epochs + 1):
             loop = tqdm(
-                self.train_dataloader,
+                feat_train_loader,
                 desc="Training loop for linear classifier evaluation",
-                total=len(self.train_dataloader),
+                total=len(feat_train_loader),
+                disable=not self.show_progress,
                 ascii=True,
             )
-            loop.set_description(f"Epoch [{epoch}/{epochs}]")
+            loop.set_description(f"Epoch [{epoch}/{num_epochs}]")
 
-            for imgs, target in loop:
-                imgs, target = imgs.to(self.device), target.to(self.device)
+            for feats, target in loop:
+                feats = feats.to(self.device)
+                target = target.to(self.device, dtype=torch.long)
                 optimizer.zero_grad()
-                outputs = model(imgs)
+                outputs = classifier(feats)
                 loss = criterion(outputs, target)
                 loss.backward()
                 optimizer.step()
@@ -164,19 +301,21 @@ class Evaluator:
                         "accuracy": self.accuracy(outputs, target).item(),
                     }
                 )
+            scheduler.step()
 
-        model.eval()
+        classifier.eval()
         correct = 0
         total = 0
         with torch.no_grad():
-            for imgs, target in self.test_dataloader:
-                imgs, target = imgs.to(self.device), target.to(self.device)
-                outputs = model(imgs)
+            for feats, target in feat_test_loader:
+                feats = feats.to(self.device)
+                target = target.to(self.device, dtype=torch.long)
+                outputs = classifier(feats)
                 preds = outputs.argmax(dim=1)
                 correct += (preds == target).sum().item()
                 total += target.size(0)
 
-        return correct / total if total > 0 else 0.0
+        return float(correct / total) if total > 0 else 0.0
 
 
 if __name__ == "__main__":
@@ -186,7 +325,7 @@ if __name__ == "__main__":
         "--eval-name",
         type=str,
         default="linear",
-        choices=["knn", "linear"],
+        choices=["knn", "linear", "both"],
         help="The evaluation metric to use",
     )
 
@@ -197,10 +336,21 @@ if __name__ == "__main__":
         help="Folder containing both the model and config files",
     )
     parser.add_argument("--batch-size", type=int, default=128, help="Batch size")
+    parser.add_argument(
+        "--num-workers", type=int, default=4, help="Number of DataLoader workers"
+    )
+    parser.add_argument(
+        "--knn-k", type=int, default=20, help="Number of neighbors for kNN evaluation"
+    )
+    parser.add_argument(
+        "--linear-epochs",
+        type=int,
+        default=20,
+        help="Number of epochs for linear classifier evaluation",
+    )
 
     args = vars(parser.parse_args())
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    torch.set_default_device(device)
 
     dino_model: DINO = extract_model(args["model_folder"], device=device)
     evaluator = Evaluator(dino_model, args, device)

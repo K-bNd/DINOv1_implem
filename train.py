@@ -2,6 +2,7 @@ import argparse
 import datetime
 import os
 import time
+from typing import Literal
 
 import torch
 import wandb
@@ -44,6 +45,8 @@ def train_from_checkpoint(
     checkpoint_path: str,
     checkpoint_freq: int,
     device: str,
+    eval_freq: int | None = None,
+    eval_type: Literal["knn", "linear", "both"] | None = None,
 ) -> None:
     """
     Resumes training from a checkpoint loaded from the specified path.
@@ -54,6 +57,8 @@ def train_from_checkpoint(
         checkpoint_path (str): The path to the checkpoint file containing the previously trained model state.
         checkpoint_freq (int): The frequency (in epochs) at which to save checkpoints during training.
         device (str): The device to use for training ("cuda" or "cpu").
+        eval_freq (int | None, optional): Optional override for periodic evaluation frequency.
+        eval_type (Literal["knn", "linear", "both"] | None, optional): Optional override for evaluation metric(s).
 
     Raises:
         OSError: If there's an error loading the checkpoint file.
@@ -68,6 +73,10 @@ def train_from_checkpoint(
         raise OSError(f"Error loading checkpoint file: {err}") from err
 
     dino_config = ConfigDINO(**checkpoint["dino_config"])
+    if eval_freq is not None:
+        dino_config.eval_freq = eval_freq
+    if eval_type is not None:
+        dino_config.eval_type = eval_type
     dino_head_config = ConfigDINO_Head(**checkpoint["dino_head_config"])
     dataset_config = ConfigDataset(**checkpoint["dataset_config"])
 
@@ -118,6 +127,8 @@ def train(
     checkpoint_path: str,
     checkpoint_freq: int,
     start_from_checkpoint: bool,
+    eval_freq: int | None = None,
+    eval_type: Literal["knn", "linear", "both"] | None = None,
 ):
     """
     Trains a DINO model based on the provided configurations.
@@ -132,6 +143,8 @@ def train(
         checkpoint_freq (int): The frequency (in epochs) at which to save checkpoints during training.
         start_from_checkpoint (bool, optional): If True, training resumes from the latest checkpoint
             in the `checkpoint_path` directory. Defaults to False (start fresh training).
+        eval_freq (int | None, optional): Optional override for periodic evaluation frequency.
+        eval_type (Literal["knn", "linear", "both"] | None, optional): Optional override for evaluation metric(s).
 
     Raises:
         OSError: If `start_from_checkpoint` is True but no checkpoint is found.
@@ -141,9 +154,20 @@ def train(
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
+    if eval_freq is not None:
+        configs["dino_config"].eval_freq = eval_freq
+    if eval_type is not None:
+        configs["dino_config"].eval_type = eval_type
+
     if start_from_checkpoint:
         train_from_checkpoint(
-            configs, save_path, checkpoint_path, checkpoint_freq, device
+            configs,
+            save_path,
+            checkpoint_path,
+            checkpoint_freq,
+            device,
+            eval_freq=eval_freq,
+            eval_type=eval_type,
         )
         return
 
@@ -225,6 +249,19 @@ if __name__ == "__main__":
         default=10,
         help="How often we save our checkpoints",
     )
+    parser.add_argument(
+        "--eval-freq",
+        type=int,
+        default=None,
+        help="Run evaluation every N epochs during training (<= 0 disables)",
+    )
+    parser.add_argument(
+        "--eval-type",
+        type=str,
+        default=None,
+        choices=["knn", "linear", "both"],
+        help="Evaluation metric(s) to run periodically during training",
+    )
 
     args = vars(parser.parse_args())
 
@@ -241,4 +278,6 @@ if __name__ == "__main__":
         args["checkpoint_path"],
         args["checkpoint_freq"],
         args["start_from_checkpoint"],
+        eval_freq=args["eval_freq"],
+        eval_type=args["eval_type"],
     )
