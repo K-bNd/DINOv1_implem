@@ -27,6 +27,7 @@ class DINO_Loss(nn.Module):
         self.center_momentum = config.center_momentum
 
         self.register_buffer("center", torch.zeros(1, self.out_dim))
+        self.last_kl_div: float = 0.0
 
     @torch.no_grad()
     def update_center(self, teacher_out):
@@ -58,6 +59,13 @@ class DINO_Loss(nn.Module):
                 count += 1
 
         loss /= count
+        with torch.no_grad():
+            teacher_entropy = sum(
+                (-t * torch.log(t.clamp_min(1e-12))).sum(dim=-1).mean()
+                for t in teacher_out
+            ) / len(teacher_out)
+            self.last_kl_div = max(0.0, float(loss.detach() - teacher_entropy))
+
         self.update_center(_teacher_out)
 
         return loss
