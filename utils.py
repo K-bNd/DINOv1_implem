@@ -346,10 +346,11 @@ class DataTransformDINO:
         )
 
         self.model_config = model_config
+        self.dataset_config = dataset_config
 
     def __call__(self, image):
-        if self.model_config.img_size:
-            image = v2_transforms.Resize(self.model_config.img_size)(image)
+        if self.dataset_config.img_size:
+            image = v2_transforms.Resize(self.dataset_config.img_size)(image)
         crops = []
         crops.append(self.global_transfo1(image))
         crops.append(self.global_transfo2(image))
