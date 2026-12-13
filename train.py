@@ -7,7 +7,12 @@ import torch
 import wandb
 from torch.cuda import manual_seed_all as set_cuda_seed
 
-from configs.config_models import ConfigDataset, ConfigDINO, ConfigDINO_Head
+from configs.config_models import (
+    ConfigDataset,
+    ConfigDINO,
+    ConfigDINO_Head,
+    ConfigTrain,
+)
 from Trainer import Trainer
 from utils import get_configs, get_latest_file, save_config
 
@@ -28,6 +33,7 @@ def save_training_data(trainer: Trainer, save_path: str) -> None:
     save_config(save_path, trainer.dataset_config)
     save_config(save_path, trainer.dino_config)
     save_config(save_path, trainer.dino_head_config)
+    save_config(save_path, trainer.train_config)
     student_path = os.path.join(save_path, "student_backbone.pt")
     teacher_path = os.path.join(save_path, "teacher_backbone.pt")
 
@@ -39,20 +45,16 @@ def save_training_data(trainer: Trainer, save_path: str) -> None:
 
 
 def train_from_checkpoint(
-    configs: dict,
     save_path: str,
     checkpoint_path: str,
-    checkpoint_freq: int,
     device: str,
 ) -> None:
     """
     Resumes training from a checkpoint loaded from the specified path.
 
     Args:
-        configs (dict[str, Any]): A dictionary containing the training configurations.
         save_path (str): The path to the directory where the resumed training data will be saved.
-        checkpoint_path (str): The path to the checkpoint file containing the previously trained model state.
-        checkpoint_freq (int): The frequency (in epochs) at which to save checkpoints during training.
+        checkpoint_path (str): The path to the checkpoint directory containing the previously trained model state.
         device (str): The device to use for training ("cuda" or "cpu").
 
     Raises:
@@ -70,12 +72,14 @@ def train_from_checkpoint(
     dino_config = ConfigDINO(**checkpoint["dino_config"])
     dino_head_config = ConfigDINO_Head(**checkpoint["dino_head_config"])
     dataset_config = ConfigDataset(**checkpoint["dataset_config"])
+    train_config = ConfigTrain(**checkpoint["train_config"])
 
     run = wandb.init(
         project="DINOv1",
         config=dino_config.model_dump()
         | dino_head_config.model_dump()
         | dataset_config.model_dump()
+        | train_config.model_dump()
         | {"device": device},
         resume="allow",
         id=checkpoint["run_id"],
@@ -86,8 +90,7 @@ def train_from_checkpoint(
         dino_config,
         dino_head_config,
         dataset_config,
-        checkpoint["checkpoint_path"],
-        checkpoint["checkpoint_freq"],
+        train_config,
         device=device,
     )
 
@@ -115,8 +118,6 @@ def train_from_checkpoint(
 def train(
     configs: dict,
     save_path: str,
-    checkpoint_path: str,
-    checkpoint_freq: int,
     start_from_checkpoint: bool,
 ):
     """
@@ -127,23 +128,22 @@ def train(
             including model architectures, dataset settings, and training hyperparameters.
         save_path (str): The path to the directory where the training data (configurations, model weights)
             will be saved.
-        checkpoint_path (str): The path to a directory containing a previous training checkpoint.
-            If provided and `start_from_checkpoint` is True, training resumes from this checkpoint.
-        checkpoint_freq (int): The frequency (in epochs) at which to save checkpoints during training.
         start_from_checkpoint (bool, optional): If True, training resumes from the latest checkpoint
-            in the `checkpoint_path` directory. Defaults to False (start fresh training).
+            in `configs["train_config"].checkpoint_path`. Defaults to False (start fresh training).
 
     Raises:
         OSError: If `start_from_checkpoint` is True but no checkpoint is found.
     """
 
-    set_cuda_seed(configs["dino_config"].seed)
+    set_cuda_seed(configs["train_config"].seed)
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     if start_from_checkpoint:
         train_from_checkpoint(
-            configs, save_path, checkpoint_path, checkpoint_freq, device
+            save_path,
+            configs["train_config"].checkpoint_path,
+            device,
         )
         return
 
@@ -152,6 +152,7 @@ def train(
         config=configs["dino_config"].model_dump()
         | configs["dino_head_config"].model_dump()
         | configs["dataset_config"].model_dump()
+        | configs["train_config"].model_dump()
         | {"device": device},
         resume=start_from_checkpoint,
     )
@@ -161,8 +162,7 @@ def train(
         configs["dino_config"],
         configs["dino_head_config"],
         configs["dataset_config"],
-        checkpoint_path,
-        checkpoint_freq,
+        configs["train_config"],
         device=device,
     )
 
@@ -207,10 +207,10 @@ if __name__ == "__main__":
         help="Where to save the model after training",
     )
     parser.add_argument(
-        "--checkpoint-path",
+        "--train-config",
         type=str,
-        default="checkpoints",
-        help="Path to checkpoint values",
+        default="./configs/default_train.yml",
+        help="Config YAML file for the dataset",
     )
 
     parser.add_argument(
@@ -219,26 +219,16 @@ if __name__ == "__main__":
         help="Resume training from latest checkpoint",
     )
 
-    parser.add_argument(
-        "--checkpoint-freq",
-        type=int,
-        default=10,
-        help="How often we save our checkpoints",
-    )
-
     args = vars(parser.parse_args())
 
     train_configs: dict = get_configs(
-        args, ["dino_config", "dino_head_config", "dataset_config"]
+        args, ["dino_config", "dino_head_config", "dataset_config", "train_config"]
     )
 
     os.makedirs(args["save_path"], exist_ok=True)
-    os.makedirs(args["checkpoint_path"], exist_ok=True)
 
     train(
         train_configs,
         args["save_path"],
-        args["checkpoint_path"],
-        args["checkpoint_freq"],
         args["start_from_checkpoint"],
     )

@@ -3,7 +3,12 @@ import torch
 from torch import nn
 from torchvision import models as torchvision_models
 
-from configs.config_models import ConfigDataset, ConfigDINO, ConfigDINO_Head
+from configs.config_models import (
+    ConfigDataset,
+    ConfigDINO,
+    ConfigDINO_Head,
+    ConfigTrain,
+)
 from models.DINO_head import DINO_Head
 from utils import cosine_scheduler
 
@@ -16,10 +21,12 @@ class DINO(nn.Module):
         dino_config: ConfigDINO,
         dino_head_config: ConfigDINO_Head,
         dataset_config: ConfigDataset,
+        train_config: ConfigTrain,
     ):
         super().__init__()
 
         self.model_config = dino_config
+        self.train_config = train_config
         self.dataset_config = dataset_config
         self.backbone_type = dino_config.backbone_model
         self.teacher_momentum_start = dino_config.teacher_momentum_start
@@ -38,6 +45,9 @@ class DINO(nn.Module):
         for param in self.teacher_head.parameters():
             param.requires_grad = False
 
+        if not self.dataset_config.img_size:
+            self.dataset_config.img_size = 224
+
     def _init_backbone(
         self,
     ) -> tuple[nn.Module, nn.Module]:
@@ -45,14 +55,14 @@ class DINO(nn.Module):
         match self.backbone_type:
             case "vit_tiny":
                 return timm.models.VisionTransformer(
-                    img_size=self.dataset_config.img_size,
+                    img_size=self.dataset_config.img_size,  # type: ignore
                     num_classes=0,
                     embed_dim=self.model_config.out_dim,
                     num_heads=3,
                     patch_size=self.model_config.patch_size,
                     dynamic_img_size=True,
                 ), timm.models.VisionTransformer(
-                    img_size=self.dataset_config.img_size,
+                    img_size=self.dataset_config.img_size,  # type: ignore
                     num_classes=0,
                     embed_dim=self.model_config.out_dim,
                     num_heads=3,
@@ -60,14 +70,14 @@ class DINO(nn.Module):
                 )
             case "vit_small":
                 return timm.models.VisionTransformer(
-                    img_size=self.dataset_config.img_size,
+                    img_size=self.dataset_config.img_size,  # type: ignore
                     num_classes=0,
                     embed_dim=self.model_config.out_dim,
                     num_heads=6,
                     patch_size=self.model_config.patch_size,
                     dynamic_img_size=True,
                 ), timm.models.VisionTransformer(
-                    img_size=self.dataset_config.img_size,
+                    img_size=self.dataset_config.img_size,  # type: ignore
                     num_classes=0,
                     embed_dim=self.model_config.out_dim,
                     num_heads=6,
@@ -75,14 +85,14 @@ class DINO(nn.Module):
                 )
             case "vit_base":
                 return timm.models.VisionTransformer(
-                    img_size=self.dataset_config.img_size,
+                    img_size=self.dataset_config.img_size,  # type: ignore
                     num_classes=0,
                     embed_dim=self.model_config.out_dim,
                     num_heads=12,
                     patch_size=self.model_config.patch_size,
                     dynamic_img_size=True,
                 ), timm.models.VisionTransformer(
-                    img_size=self.dataset_config.img_size,
+                    img_size=self.dataset_config.img_size,  # type: ignore
                     num_classes=0,
                     embed_dim=self.model_config.out_dim,
                     num_heads=12,
@@ -90,13 +100,13 @@ class DINO(nn.Module):
                 )
             case "xcit_tiny":
                 return timm.models.Xcit(
-                    img_size=self.dataset_config.img_size,
+                    img_size=self.dataset_config.img_size,  # type: ignore
                     patch_size=self.model_config.patch_size,
                     num_classes=0,
                     embed_dim=self.model_config.out_dim,
                     num_heads=3,
                 ), timm.models.Xcit(
-                    img_size=self.dataset_config.img_size,
+                    img_size=self.dataset_config.img_size,  # type: ignore
                     patch_size=self.model_config.patch_size,
                     num_classes=0,
                     embed_dim=self.model_config.out_dim,
@@ -104,13 +114,13 @@ class DINO(nn.Module):
                 )
             case "xcit_small":
                 return timm.models.Xcit(
-                    img_size=self.dataset_config.img_size,
+                    img_size=self.dataset_config.img_size,  # type: ignore
                     patch_size=self.model_config.patch_size,
                     num_classes=0,
                     embed_dim=self.model_config.out_dim,
                     num_heads=6,
                 ), timm.models.Xcit(
-                    img_size=self.dataset_config.img_size,
+                    img_size=self.dataset_config.img_size,  # type: ignore
                     patch_size=self.model_config.patch_size,
                     num_classes=0,
                     embed_dim=self.model_config.out_dim,
@@ -118,13 +128,13 @@ class DINO(nn.Module):
                 )
             case "xcit_base":
                 return timm.models.Xcit(
-                    img_size=self.dataset_config.img_size,
+                    img_size=self.dataset_config.img_size,  # type: ignore
                     patch_size=self.model_config.patch_size,
                     num_classes=0,
                     embed_dim=self.model_config.out_dim,
                     num_heads=12,
                 ), timm.models.Xcit(
-                    img_size=self.dataset_config.img_size,
+                    img_size=self.dataset_config.img_size,  # type: ignore
                     patch_size=self.model_config.patch_size,
                     num_classes=0,
                     embed_dim=self.model_config.out_dim,

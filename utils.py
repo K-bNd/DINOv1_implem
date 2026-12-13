@@ -136,6 +136,7 @@ def init_dataloader(
     transforms: Callable | None = None,
     num_workers: int = 0,
     pin_memory: bool | None = None,
+    for_eval: bool = False,
 ) -> list[torch.utils.data.DataLoader | None]:
     """
     Initializes dataloaders for training and testing datasets.
@@ -152,6 +153,10 @@ def init_dataloader(
             Defaults to 0.
         pin_memory (bool | None, optional): Whether to copy tensors into CUDA pinned
             memory. Defaults to True when device starts with "cuda" and num_workers > 0.
+        for_eval (bool, optional): Whether dataloaders are created for evaluation
+            (uses labeled STL10 "train" split, disables training shuffle/generator and
+            persistent_workers, and suppresses training augmentation warnings).
+            Defaults to False.
 
     Returns:
         List[DataLoader]: A list containing two DataLoaders: one for the training set
@@ -161,7 +166,10 @@ def init_dataloader(
     test_dataset = None
     match dataset_name:
         case "CIFAR10":
-            warnings.warn("Current transformations are adapted to the ImageNet dataset")
+            if not for_eval:
+                warnings.warn(
+                    "Current transformations are adapted to the ImageNet dataset"
+                )
             train_dataset = torchvision.datasets.CIFAR10(
                 root,
                 train=True,
@@ -175,7 +183,10 @@ def init_dataloader(
                 transform=transforms,
             )
         case "CIFAR100":
-            warnings.warn("Current transformations are adapted to the ImageNet dataset")
+            if not for_eval:
+                warnings.warn(
+                    "Current transformations are adapted to the ImageNet dataset"
+                )
             train_dataset = torchvision.datasets.CIFAR100(
                 root,
                 train=True,
@@ -206,9 +217,10 @@ def init_dataloader(
                 root, download=True, split="val", size="160px", transform=transforms
             )
         case "STL10":
+            train_split = "train" if for_eval else "unlabeled"
             train_dataset = torchvision.datasets.STL10(
                 root,
-                split="unlabeled",
+                split=train_split,
                 download=True,
                 transform=transforms,
             )
@@ -224,13 +236,13 @@ def init_dataloader(
 
     if pin_memory is None:
         pin_memory = device.startswith("cuda") and num_workers > 0
-    persistent_workers = num_workers > 0
+    persistent_workers = num_workers > 0 and not for_eval
 
     train_dataloader = DataLoader(
         train_dataset,
         batch_size,
-        shuffle=True,
-        generator=torch.Generator(),
+        shuffle=not for_eval,
+        generator=torch.Generator() if not for_eval else None,
         num_workers=num_workers,
         pin_memory=pin_memory,
         persistent_workers=persistent_workers,
@@ -240,7 +252,6 @@ def init_dataloader(
             test_dataset,
             batch_size,
             shuffle=False,
-            generator=torch.Generator(device=device),
             num_workers=num_workers,
             pin_memory=pin_memory,
             persistent_workers=persistent_workers,

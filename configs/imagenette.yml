@@ -5,6 +5,9 @@ root: ./data
 img_size: 160
 num_classes: 10
 
+num_workers: 4
+pin_memory: false
+
 global_crop_ratio: !!python/tuple [0.32, 1.0]
 local_crop_ratio: !!python/tuple [0.05, 0.32]
 local_crop_size: 64
