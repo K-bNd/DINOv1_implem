@@ -2,7 +2,6 @@ import argparse
 import datetime
 import os
 import time
-from typing import Literal
 
 import torch
 import wandb
@@ -12,7 +11,6 @@ from configs.config_models import (
     ConfigDataset,
     ConfigDINO,
     ConfigDINO_Head,
-    ConfigTrain,
 )
 from Trainer import Trainer
 from utils import get_configs, get_latest_file, save_config
