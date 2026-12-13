@@ -211,11 +211,6 @@ class Trainer:
             self._evaluator = Evaluator(
                 self.model,
                 device=self.device,
-                batch_size=self.train_config.batch_size,
-                num_workers=self.dataset_config.num_workers,
-                pin_memory=self.dataset_config.pin_memory,
-                knn_k=self.train_config.eval_knn_k,
-                linear_epochs=self.train_config.eval_linear_epochs,
                 show_progress=False,
             )
         if self._evaluator.test_dataloader is None:

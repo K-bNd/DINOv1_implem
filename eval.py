@@ -76,13 +76,11 @@ class Evaluator:
     def __init__(
         self,
         model: DINO,
-        config: dict | None = None,
         device: str = "cuda",
         *,
         show_progress: bool = True,
     ) -> None:
         self.model = model
-        self.config = config
         self.device = device
         self.batch_size = model.train_config.batch_size
         self.num_workers = model.dataset_config.num_workers
