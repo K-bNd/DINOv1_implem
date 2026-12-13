@@ -40,7 +40,9 @@ class Trainer:
 
         os.makedirs(self.checkpoint_path, exist_ok=True)
 
-        self.model = DINO(dino_config, dino_head_config, dataset_config).to(self.device)
+        self.model = DINO(
+            dino_config, dino_head_config, dataset_config, train_config
+        ).to(self.device)
         wandb.watch(self.model)
 
         self.optimizer = self._init_optimizer(train_config.optimizer)
