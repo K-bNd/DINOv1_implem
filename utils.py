@@ -11,7 +11,12 @@ from torch import nn
 from torch.utils.data import DataLoader
 from yaml import FullLoader, load
 
-from configs.config_models import ConfigDataset, ConfigDINO, ConfigDINO_Head
+from configs.config_models import (
+    ConfigDataset,
+    ConfigDINO,
+    ConfigDINO_Head,
+    ConfigTrain,
+)
 
 
 def save_config(path: str, model: BaseModel) -> str:
@@ -52,7 +57,7 @@ def get_configs(args: dict, options: list[str]):
             error message is printed, but the function continues processing other files.
     """
     configs = {}
-    config_types = [ConfigDINO, ConfigDINO_Head, ConfigDataset]
+    config_types = [ConfigDINO, ConfigDINO_Head, ConfigDataset, ConfigTrain]
 
     for idx, option in enumerate(options):
         with open(args[option]) as f:
