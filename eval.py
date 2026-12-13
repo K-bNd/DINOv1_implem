@@ -88,9 +88,7 @@ class Evaluator:
         self.config = config
         self.device = device
         self.batch_size = (
-            batch_size
-            if batch_size is not None
-            else config.get("batch_size", model.model_config.batch_size)
+            batch_size if batch_size is not None else config.get("batch_size", 128)
         )
         self.num_workers = (
             num_workers if num_workers is not None else config.get("num_workers", 0)
@@ -98,15 +96,11 @@ class Evaluator:
         self.pin_memory = (
             pin_memory if pin_memory is not None else config.get("pin_memory", None)
         )
-        self.knn_k = (
-            knn_k
-            if knn_k is not None
-            else config.get("knn_k", model.model_config.eval_knn_k)
-        )
+        self.knn_k = knn_k if knn_k is not None else config.get("knn_k", 20)
         self.linear_epochs = (
             linear_epochs
             if linear_epochs is not None
-            else config.get("linear_epochs", model.model_config.eval_linear_epochs)
+            else config.get("linear_epochs", 20)
         )
         self.show_progress = show_progress
         self.transform = self._build_transform()
@@ -123,29 +117,19 @@ class Evaluator:
 
     def _build_transform(self) -> v2_transforms.Compose:
         target_size = self.model.dataset_config.img_size
-        transforms_list = []
-        if self.model.model_config.img_size:
-            transforms_list.append(
-                v2_transforms.Resize(
-                    self.model.model_config.img_size,
-                    interpolation=v2_transforms.InterpolationMode.BICUBIC,
-                )
-            )
-        transforms_list.extend(
-            [
-                v2_transforms.Resize(
-                    target_size,
-                    interpolation=v2_transforms.InterpolationMode.BICUBIC,
-                ),
-                v2_transforms.CenterCrop(target_size),
-                v2_transforms.ToImage(),
-                v2_transforms.ToDtype(torch.float32, scale=True),
-                v2_transforms.Normalize(
-                    self.model.dataset_config.dataset_means,
-                    self.model.dataset_config.dataset_stds,
-                ),
-            ]
-        )
+        transforms_list = [
+            v2_transforms.Resize(
+                target_size,
+                interpolation=v2_transforms.InterpolationMode.BICUBIC,
+            ),
+            v2_transforms.CenterCrop(target_size),
+            v2_transforms.ToImage(),
+            v2_transforms.ToDtype(torch.float32, scale=True),
+            v2_transforms.Normalize(
+                self.model.dataset_config.dataset_means,
+                self.model.dataset_config.dataset_stds,
+            ),
+        ]
         return v2_transforms.Compose(transforms_list)
 
     def _extract_split_features(

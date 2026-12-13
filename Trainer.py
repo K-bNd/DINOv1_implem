@@ -270,6 +270,7 @@ class Trainer:
             "dataset_config": self.dataset_config.model_dump(),
             "dino_config": self.dino_config.model_dump(),
             "dino_head_config": self.dino_head_config.model_dump(),
+            "train_config": self.train_config.model_dump(),
             "loss_center": self.loss_fn.center,
             "checkpoint_path": self.checkpoint_path,
             "checkpoint_freq": self.checkpoint_freq,

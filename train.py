@@ -11,6 +11,7 @@ from configs.config_models import (
     ConfigDataset,
     ConfigDINO,
     ConfigDINO_Head,
+    ConfigTrain,
 )
 from Trainer import Trainer
 from utils import get_configs, get_latest_file, save_config
@@ -32,6 +33,7 @@ def save_training_data(trainer: Trainer, save_path: str) -> None:
     save_config(save_path, trainer.dataset_config)
     save_config(save_path, trainer.dino_config)
     save_config(save_path, trainer.dino_head_config)
+    save_config(save_path, trainer.train_config)
     student_path = os.path.join(save_path, "student_backbone.pt")
     teacher_path = os.path.join(save_path, "teacher_backbone.pt")
 
@@ -46,17 +48,16 @@ def train_from_checkpoint(
     save_path: str,
     checkpoint_path: str,
     device: str,
+    configs: dict | None = None,
 ) -> None:
     """
     Resumes training from a checkpoint loaded from the specified path.
 
     Args:
         save_path (str): The path to the directory where the resumed training data will be saved.
-        checkpoint_path (str): The path to the checkpoint file containing the previously trained model state.
-        checkpoint_freq (int): The frequency (in epochs) at which to save checkpoints during training.
+        checkpoint_path (str): The path to the checkpoint directory containing the previously trained model state.
         device (str): The device to use for training ("cuda" or "cpu").
-        eval_freq (int | None, optional): Optional override for periodic evaluation frequency.
-        eval_type (Literal["knn", "linear", "both"] | None, optional): Optional override for evaluation metric(s).
+        configs (dict | None, optional): Fallback configurations if an older checkpoint lacks `train_config`.
 
     Raises:
         OSError: If there's an error loading the checkpoint file.
@@ -73,12 +74,22 @@ def train_from_checkpoint(
     dino_config = ConfigDINO(**checkpoint["dino_config"])
     dino_head_config = ConfigDINO_Head(**checkpoint["dino_head_config"])
     dataset_config = ConfigDataset(**checkpoint["dataset_config"])
+    if "train_config" in checkpoint:
+        train_config = ConfigTrain(**checkpoint["train_config"])
+    elif configs is not None and "train_config" in configs:
+        train_config = configs["train_config"]
+    else:
+        train_config = ConfigTrain(
+            checkpoint_path=checkpoint["checkpoint_path"],
+            checkpoint_freq=checkpoint["checkpoint_freq"],
+        )
 
     run = wandb.init(
         project="DINOv1",
         config=dino_config.model_dump()
         | dino_head_config.model_dump()
         | dataset_config.model_dump()
+        | train_config.model_dump()
         | {"device": device},
         resume="allow",
         id=checkpoint["run_id"],
@@ -89,8 +100,7 @@ def train_from_checkpoint(
         dino_config,
         dino_head_config,
         dataset_config,
-        checkpoint["checkpoint_path"],
-        checkpoint["checkpoint_freq"],
+        train_config,
         device=device,
     )
 
@@ -128,27 +138,23 @@ def train(
             including model architectures, dataset settings, and training hyperparameters.
         save_path (str): The path to the directory where the training data (configurations, model weights)
             will be saved.
-        checkpoint_path (str): The path to a directory containing a previous training checkpoint.
-            If provided and `start_from_checkpoint` is True, training resumes from this checkpoint.
-        checkpoint_freq (int): The frequency (in epochs) at which to save checkpoints during training.
         start_from_checkpoint (bool, optional): If True, training resumes from the latest checkpoint
-            in the `checkpoint_path` directory. Defaults to False (start fresh training).
-        eval_freq (int | None, optional): Optional override for periodic evaluation frequency.
-        eval_type (Literal["knn", "linear", "both"] | None, optional): Optional override for evaluation metric(s).
+            in `configs["train_config"].checkpoint_path`. Defaults to False (start fresh training).
 
     Raises:
         OSError: If `start_from_checkpoint` is True but no checkpoint is found.
     """
 
-    set_cuda_seed(configs["dino_config"].seed)
+    set_cuda_seed(configs["train_config"].seed)
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     if start_from_checkpoint:
         train_from_checkpoint(
             save_path,
-            checkpoint_path,
+            configs["train_config"].checkpoint_path,
             device,
+            configs=configs,
         )
         return
 
@@ -157,6 +163,7 @@ def train(
         config=configs["dino_config"].model_dump()
         | configs["dino_head_config"].model_dump()
         | configs["dataset_config"].model_dump()
+        | configs["train_config"].model_dump()
         | {"device": device},
         resume=start_from_checkpoint,
     )
