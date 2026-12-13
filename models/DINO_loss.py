@@ -3,11 +3,11 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from configs.config_models import ConfigDINO
+from configs.config_models import ConfigDINO, ConfigTrain
 
 
 class DINO_Loss(nn.Module):
-    def __init__(self, config: ConfigDINO, out_dim: int):
+    def __init__(self, config: ConfigDINO, train_config: ConfigTrain, out_dim: int):
         super().__init__()
 
         self.out_dim = out_dim
@@ -19,7 +19,7 @@ class DINO_Loss(nn.Module):
                     config.teacher_temp_end,
                     config.teacher_temp_epochs,
                 ),
-                np.ones(max(0, config.epochs - config.warmup_epochs))
+                np.ones(max(0, train_config.epochs - train_config.warmup_epochs))
                 * config.teacher_temp_end,
             )
         )
