@@ -3,7 +3,12 @@ import torch
 from torch import nn
 from torchvision import models as torchvision_models
 
-from configs.config_models import ConfigDataset, ConfigDINO, ConfigDINO_Head
+from configs.config_models import (
+    ConfigDataset,
+    ConfigDINO,
+    ConfigDINO_Head,
+    ConfigTrain,
+)
 from models.DINO_head import DINO_Head
 from utils import cosine_scheduler
 
@@ -16,10 +21,12 @@ class DINO(nn.Module):
         dino_config: ConfigDINO,
         dino_head_config: ConfigDINO_Head,
         dataset_config: ConfigDataset,
+        train_config: ConfigTrain,
     ):
         super().__init__()
 
         self.model_config = dino_config
+        self.train_config = train_config
         self.dataset_config = dataset_config
         self.backbone_type = dino_config.backbone_model
         self.teacher_momentum_start = dino_config.teacher_momentum_start

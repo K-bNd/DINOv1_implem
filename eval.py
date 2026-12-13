@@ -12,7 +12,12 @@ from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 from tqdm import tqdm
 
-from configs.config_models import ConfigDataset, ConfigDINO, ConfigDINO_Head
+from configs.config_models import (
+    ConfigDataset,
+    ConfigDINO,
+    ConfigDINO_Head,
+    ConfigTrain,
+)
 from models.DINO import DINO
 from utils import init_dataloader
 
@@ -32,6 +37,8 @@ def extract_model(path: str, device: str | None = None) -> DINO:
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
 
+    with open(os.path.join(path, "ConfigTrain.json")) as f:
+        config_train: dict = json.load(f)
     with open(os.path.join(path, "ConfigDataset.json")) as f:
         config_dataset: dict = json.load(f)
     with open(os.path.join(path, "ConfigDINO_Head.json")) as f:
@@ -43,15 +50,11 @@ def extract_model(path: str, device: str | None = None) -> DINO:
         ConfigDINO(**config_dino),
         ConfigDINO_Head(**config_dino_head),
         ConfigDataset(**config_dataset),
+        ConfigTrain(**config_train),
     ).to(device)
     model.student_backbone.load_state_dict(
         torch.load(os.path.join(path, "student_backbone.pt"), map_location=device)
     )
-    teacher_path = os.path.join(path, "teacher_backbone.pt")
-    if os.path.exists(teacher_path):
-        model.teacher_backbone.load_state_dict(
-            torch.load(teacher_path, map_location=device)
-        )
 
     model.eval()
 
@@ -76,32 +79,16 @@ class Evaluator:
         config: dict | None = None,
         device: str = "cuda",
         *,
-        batch_size: int | None = None,
-        num_workers: int | None = None,
-        pin_memory: bool | None = None,
-        knn_k: int | None = None,
-        linear_epochs: int | None = None,
         show_progress: bool = True,
     ) -> None:
-        config = config or {}
         self.model = model
         self.config = config
         self.device = device
-        self.batch_size = (
-            batch_size if batch_size is not None else config.get("batch_size", 128)
-        )
-        self.num_workers = (
-            num_workers if num_workers is not None else config.get("num_workers", 0)
-        )
-        self.pin_memory = (
-            pin_memory if pin_memory is not None else config.get("pin_memory", None)
-        )
-        self.knn_k = knn_k if knn_k is not None else config.get("knn_k", 20)
-        self.linear_epochs = (
-            linear_epochs
-            if linear_epochs is not None
-            else config.get("linear_epochs", 20)
-        )
+        self.batch_size = model.train_config.batch_size
+        self.num_workers = model.dataset_config.num_workers
+        self.pin_memory = model.dataset_config.pin_memory
+        self.knn_k = model.train_config.eval_knn_k
+        self.linear_epochs = model.train_config.eval_linear_epochs
         self.show_progress = show_progress
         self.transform = self._build_transform()
         self.train_dataloader, self.test_dataloader = init_dataloader(
@@ -122,7 +109,7 @@ class Evaluator:
                 target_size,
                 interpolation=v2_transforms.InterpolationMode.BICUBIC,
             ),
-            v2_transforms.CenterCrop(target_size),
+            v2_transforms.CenterCrop(target_size),  # type: ignore
             v2_transforms.ToImage(),
             v2_transforms.ToDtype(torch.float32, scale=True),
             v2_transforms.Normalize(
