@@ -48,7 +48,6 @@ def train_from_checkpoint(
     save_path: str,
     checkpoint_path: str,
     device: str,
-    configs: dict | None = None,
 ) -> None:
     """
     Resumes training from a checkpoint loaded from the specified path.
@@ -57,7 +56,6 @@ def train_from_checkpoint(
         save_path (str): The path to the directory where the resumed training data will be saved.
         checkpoint_path (str): The path to the checkpoint directory containing the previously trained model state.
         device (str): The device to use for training ("cuda" or "cpu").
-        configs (dict | None, optional): Fallback configurations if an older checkpoint lacks `train_config`.
 
     Raises:
         OSError: If there's an error loading the checkpoint file.
@@ -74,15 +72,7 @@ def train_from_checkpoint(
     dino_config = ConfigDINO(**checkpoint["dino_config"])
     dino_head_config = ConfigDINO_Head(**checkpoint["dino_head_config"])
     dataset_config = ConfigDataset(**checkpoint["dataset_config"])
-    if "train_config" in checkpoint:
-        train_config = ConfigTrain(**checkpoint["train_config"])
-    elif configs is not None and "train_config" in configs:
-        train_config = configs["train_config"]
-    else:
-        train_config = ConfigTrain(
-            checkpoint_path=checkpoint["checkpoint_path"],
-            checkpoint_freq=checkpoint["checkpoint_freq"],
-        )
+    train_config = ConfigTrain(**checkpoint["train_config"])
 
     run = wandb.init(
         project="DINOv1",
@@ -154,7 +144,6 @@ def train(
             save_path,
             configs["train_config"].checkpoint_path,
             device,
-            configs=configs,
         )
         return
 
