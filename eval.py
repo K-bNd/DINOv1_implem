@@ -55,6 +55,11 @@ def extract_model(path: str, device: str | None = None) -> DINO:
     model.student_backbone.load_state_dict(
         torch.load(os.path.join(path, "student_backbone.pt"), map_location=device)
     )
+    teacher_path = os.path.join(path, "teacher_backbone.pt")
+    if os.path.exists(teacher_path):
+        model.teacher_backbone.load_state_dict(
+            torch.load(teacher_path, map_location=device)
+        )
 
     model.eval()
 
@@ -304,23 +309,43 @@ if __name__ == "__main__":
         default="./training_output/CIFAR10_qvmay5sl",
         help="Folder containing both the model and config files",
     )
-    parser.add_argument("--batch-size", type=int, default=128, help="Batch size")
     parser.add_argument(
-        "--num-workers", type=int, default=4, help="Number of DataLoader workers"
+        "--batch-size",
+        type=int,
+        default=None,
+        help="Optional override for batch size",
     )
     parser.add_argument(
-        "--knn-k", type=int, default=20, help="Number of neighbors for kNN evaluation"
+        "--num-workers",
+        type=int,
+        default=None,
+        help="Optional override for number of DataLoader workers",
+    )
+    parser.add_argument(
+        "--knn-k",
+        type=int,
+        default=None,
+        help="Optional override for number of neighbors in kNN evaluation",
     )
     parser.add_argument(
         "--linear-epochs",
         type=int,
-        default=20,
-        help="Number of epochs for linear classifier evaluation",
+        default=None,
+        help="Optional override for number of epochs in linear evaluation",
     )
 
     args = vars(parser.parse_args())
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     dino_model: DINO = extract_model(args["model_folder"], device=device)
-    evaluator = Evaluator(dino_model, args, device)
+    if args["batch_size"] is not None:
+        dino_model.train_config.batch_size = args["batch_size"]
+    if args["num_workers"] is not None:
+        dino_model.dataset_config.num_workers = args["num_workers"]
+    if args["knn_k"] is not None:
+        dino_model.train_config.eval_knn_k = args["knn_k"]
+    if args["linear_epochs"] is not None:
+        dino_model.train_config.eval_linear_epochs = args["linear_epochs"]
+
+    evaluator = Evaluator(dino_model, device=device)
     evaluator.eval(args["eval_name"])

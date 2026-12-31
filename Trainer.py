@@ -68,6 +68,7 @@ class Trainer:
         self.training_dtype = torch.float16 if self.amp_enabled else torch.bfloat16
         self.scaler = torch.amp.GradScaler(self.device, enabled=self.amp_enabled)
         self._evaluator: Evaluator | None = None
+        self.last_eval_metrics: dict[str, float] = {}
 
     def _init_optimizer(self, optimizer_type: str) -> Optimizer:
         """Initialize optimizer"""
@@ -226,6 +227,7 @@ class Trainer:
             metrics = {f"eval/{k}_acc": v for k, v in result.items()}
         else:
             metrics = {f"eval/{self.train_config.eval_type}_acc": float(result)}
+        self.last_eval_metrics = dict(metrics)
         wandb.log({"eval/epoch": epoch + 1, **metrics})
         return metrics
 
