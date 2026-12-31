@@ -12,6 +12,7 @@ from configs.config_models import (
     ConfigTrain,
 )
 from models.DINO_head import DINO_Head
+from models.vit5 import ViT5
 from utils import cosine_scheduler
 
 
@@ -111,6 +112,26 @@ class DINO(nn.Module):
                     embed_dim=self.model_config.out_dim,
                     num_heads=12,
                     patch_size=self.model_config.patch_size,
+                )
+            case "vit5_tiny" | "vit5_small" | "vit5_base":
+                num_heads = {"vit5_tiny": 3, "vit5_small": 6, "vit5_base": 12}[
+                    self.backbone_type
+                ]
+                img_size = self.dataset_config.img_size or 224
+                return ViT5(
+                    img_size=img_size,
+                    patch_size=self.model_config.patch_size,
+                    embed_dim=self.model_config.out_dim,
+                    depth=12,
+                    num_heads=num_heads,
+                    num_reg_tokens=4,
+                ), ViT5(
+                    img_size=img_size,
+                    patch_size=self.model_config.patch_size,
+                    embed_dim=self.model_config.out_dim,
+                    depth=12,
+                    num_heads=num_heads,
+                    num_reg_tokens=4,
                 )
             case "xcit_tiny":
                 return timm.models.Xcit(
