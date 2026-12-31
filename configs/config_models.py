@@ -11,6 +11,7 @@ class ConfigDINO(BaseModel):
     backbone_model: str = "vit_tiny"
     patch_size: int = 16
     out_dim: int = 192
+    reg_tokens: int = 0
     teacher_temp_start: float = 0.04
     teacher_temp_end: float = 0.07
     teacher_temp_epochs: int = 30  # length of cosine schedule for teacher temperature
