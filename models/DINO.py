@@ -74,6 +74,7 @@ class DINO(nn.Module):
                     embed_dim=self.model_config.out_dim,
                     num_heads=3,
                     patch_size=self.model_config.patch_size,
+                    reg_tokens=self.model_config.reg_tokens,
                     dynamic_img_size=True,
                 ), timm.models.VisionTransformer(
                     img_size=self.dataset_config.img_size,  # type: ignore
@@ -81,6 +82,7 @@ class DINO(nn.Module):
                     embed_dim=self.model_config.out_dim,
                     num_heads=3,
                     patch_size=self.model_config.patch_size,
+                    reg_tokens=self.model_config.reg_tokens,
                 )
             case "vit_small":
                 return timm.models.VisionTransformer(
@@ -89,6 +91,7 @@ class DINO(nn.Module):
                     embed_dim=self.model_config.out_dim,
                     num_heads=6,
                     patch_size=self.model_config.patch_size,
+                    reg_tokens=self.model_config.reg_tokens,
                     dynamic_img_size=True,
                 ), timm.models.VisionTransformer(
                     img_size=self.dataset_config.img_size,  # type: ignore
@@ -96,6 +99,7 @@ class DINO(nn.Module):
                     embed_dim=self.model_config.out_dim,
                     num_heads=6,
                     patch_size=self.model_config.patch_size,
+                    reg_tokens=self.model_config.reg_tokens,
                 )
             case "vit_base":
                 return timm.models.VisionTransformer(
@@ -104,6 +108,7 @@ class DINO(nn.Module):
                     embed_dim=self.model_config.out_dim,
                     num_heads=12,
                     patch_size=self.model_config.patch_size,
+                    reg_tokens=self.model_config.reg_tokens,
                     dynamic_img_size=True,
                 ), timm.models.VisionTransformer(
                     img_size=self.dataset_config.img_size,  # type: ignore
@@ -111,6 +116,7 @@ class DINO(nn.Module):
                     embed_dim=self.model_config.out_dim,
                     num_heads=12,
                     patch_size=self.model_config.patch_size,
+                    reg_tokens=self.model_config.reg_tokens,
                 )
             case "xcit_tiny":
                 return timm.models.Xcit(
