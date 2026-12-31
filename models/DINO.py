@@ -1,5 +1,7 @@
 """DINOv1 student-teacher self-distillation model wrapper."""
 
+import warnings
+
 import timm
 import torch
 from timm.layers import RmsNorm
@@ -115,6 +117,15 @@ class DINO(nn.Module):
                     patch_size=self.model_config.patch_size,
                 )
             case "vit5_tiny" | "vit5_small" | "vit5_base":
+                warnings.warn(
+                    f"'{self.backbone_type}' uses timm.models.eva.Eva with ViT-5-style flags "
+                    "(RMSNorm, QK-Norm, bias-free QKV, LayerScale, GELU MLP, APE + 2D RoPE, "
+                    "4 register tokens), but is not an exact match to the ViT-5 paper "
+                    "(arXiv:2602.08071): it omits the separate higher-frequency 2D RoPE "
+                    "(theta=100) for register tokens.",
+                    UserWarning,
+                    stacklevel=2,
+                )
                 num_heads = {"vit5_tiny": 3, "vit5_small": 6, "vit5_base": 12}[
                     self.backbone_type
                 ]

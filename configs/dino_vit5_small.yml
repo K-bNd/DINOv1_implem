@@ -1,4 +1,6 @@
 # Model
+# Note: uses timm.models.eva.Eva with ViT-5-style flags; omits the paper's
+# separate higher-frequency 2D RoPE (theta=100) for register tokens.
 backbone_model: vit5_small
 patch_size: 8
 
