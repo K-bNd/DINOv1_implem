@@ -1,8 +1,11 @@
+"""Training entry point for DINOv1 self-supervised pretraining."""
+
 import argparse
 import datetime
 import json
 import os
 import time
+from typing import Any
 
 import torch
 import wandb
@@ -24,14 +27,14 @@ def save_training_data(
     save_path: str,
     wandb_url: str | None = None,
 ) -> None:
-    """
-    Saves the training configurations, model weights, eval metrics, and model card from a Trainer object to disk.
+    """Save training configurations, model weights, eval metrics, and model card to disk.
 
     Args:
         trainer (Trainer): An instance of the Trainer class containing the training configurations
             and model state.
         save_path (str): The path to the directory where the training data will be saved.
         wandb_url (str | None, optional): Optional WandB run URL to include in the model card.
+            Defaults to None.
 
     Raises:
         OSError: If there's an error creating the directory or saving the files.
@@ -68,8 +71,7 @@ def train_from_checkpoint(
     checkpoint_path: str,
     device: str,
 ) -> None:
-    """
-    Resumes training from a checkpoint loaded from the specified path.
+    """Resume training from the latest checkpoint at the specified path.
 
     Args:
         save_path (str): The path to the directory where the resumed training data will be saved.
@@ -135,25 +137,23 @@ def train_from_checkpoint(
 
 
 def train(
-    configs: dict,
+    configs: dict[str, Any],
     save_path: str,
     start_from_checkpoint: bool,
-):
-    """
-    Trains a DINO model based on the provided configurations.
+) -> None:
+    """Train a DINO model based on the provided configurations.
 
     Args:
         configs (dict[str, Any]): A dictionary containing the training configurations,
             including model architectures, dataset settings, and training hyperparameters.
         save_path (str): The path to the directory where the training data (configurations, model weights)
             will be saved.
-        start_from_checkpoint (bool, optional): If True, training resumes from the latest checkpoint
-            in `configs["train_config"].checkpoint_path`. Defaults to False (start fresh training).
+        start_from_checkpoint (bool): If True, training resumes from the latest checkpoint
+            in `configs["train_config"].checkpoint_path`.
 
     Raises:
         OSError: If `start_from_checkpoint` is True but no checkpoint is found.
     """
-
     set_cuda_seed(configs["train_config"].seed)
 
     device = "cuda" if torch.cuda.is_available() else "cpu"

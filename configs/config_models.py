@@ -1,9 +1,13 @@
+"""Pydantic configuration models for DINOv1 architecture, datasets, and training."""
+
 from typing import Literal
 
 from pydantic import BaseModel
 
 
 class ConfigDINO(BaseModel):
+    """Configuration for the DINOv1 model and self-distillation schedules."""
+
     backbone_model: str = "vit_tiny"
     patch_size: int = 16
     out_dim: int = 192
@@ -17,6 +21,8 @@ class ConfigDINO(BaseModel):
 
 
 class ConfigDINO_Head(BaseModel):
+    """Configuration for the DINOv1 MLP projection head."""
+
     out_dim: int = 1024
     hidden_dim: int = 256
     bottleneck_dim: int = 128
@@ -24,6 +30,8 @@ class ConfigDINO_Head(BaseModel):
 
 
 class ConfigDataset(BaseModel):
+    """Configuration for dataset loading and multi-crop augmentations."""
+
     name: str = "CIFAR10"
     root: str = "./data"
     img_size: int | None = None
@@ -39,6 +47,8 @@ class ConfigDataset(BaseModel):
 
 
 class ConfigTrain(BaseModel):
+    """Configuration for optimization, scheduling, evaluation, and checkpointing."""
+
     seed: int = 42
     batch_size: int = 128
     optimizer: str = "adamw"

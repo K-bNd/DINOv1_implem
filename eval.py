@@ -1,3 +1,5 @@
+"""Evaluation utilities (kNN and linear probe) for trained DINOv1 backbones."""
+
 import argparse
 import json
 import os
@@ -23,16 +25,15 @@ from utils import init_dataloader
 
 
 def extract_model(path: str, device: str | None = None) -> DINO:
-    """
-    Extract the necessary information for evaluation run
-    based on training run files.
+    """Extract a DINO model and saved configs from a training output directory.
 
     Args:
-        path (str): The path to folder that contains config files and models
-        device (str, optional): Device to load the model onto. Defaults to CUDA if available, else CPU.
+        path (str): Path to the folder containing config JSON files and model weights.
+        device (str | None, optional): Device to load the model onto. Defaults to CUDA
+            if available, else CPU.
 
     Returns:
-        DINO: complete model ready for evaluation
+        DINO: Complete model loaded in evaluation mode.
     """
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -67,17 +68,35 @@ def extract_model(path: str, device: str | None = None) -> DINO:
 
 
 class LinearClassifier(nn.Module):
-    def __init__(self, dim, nb_classes=10) -> None:
+    """Single linear classification head used for frozen-feature linear probing."""
+
+    def __init__(self, dim: int, nb_classes: int = 10) -> None:
+        """Initialize the linear classifier.
+
+        Args:
+            dim (int): Input feature dimension.
+            nb_classes (int, optional): Number of target classes. Defaults to 10.
+        """
         super().__init__()
         self.dim = dim
         self.nb_classes = nb_classes
         self.model = nn.Linear(dim, nb_classes)
 
-    def forward(self, x):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Compute class logits for input feature vectors.
+
+        Args:
+            x (torch.Tensor): Feature tensor of shape `(batch_size, dim)`.
+
+        Returns:
+            torch.Tensor: Class logits of shape `(batch_size, nb_classes)`.
+        """
         return self.model(x)
 
 
 class Evaluator:
+    """Evaluates a frozen DINOv1 backbone using kNN and/or linear probing."""
+
     def __init__(
         self,
         model: DINO,
@@ -86,6 +105,15 @@ class Evaluator:
         show_progress: bool = True,
         use_teacher: bool = False,
     ) -> None:
+        """Initialize the Evaluator and build evaluation dataloaders.
+
+        Args:
+            model (DINO): Trained DINO model whose backbone will be evaluated.
+            device (str, optional): Target device (`"cuda"` or `"cpu"`). Defaults to `"cuda"`.
+            show_progress (bool, optional): Whether to display tqdm progress bars. Defaults to True.
+            use_teacher (bool, optional): If True, extract features from `model.teacher_backbone`
+                instead of `model.student_backbone`. Defaults to False.
+        """
         self.model = model
         self.device = device
         self.use_teacher = use_teacher
@@ -151,6 +179,15 @@ class Evaluator:
     def extract_features(
         self,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Extract frozen backbone features and labels for both train and test splits.
+
+        Returns:
+            tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+                `(train_features, train_targets, test_features, test_targets)` on CPU.
+
+        Raises:
+            ValueError: If the dataset has no train or test/validation split.
+        """
         if self.train_dataloader is None or self.test_dataloader is None:
             raise ValueError(
                 f"Cannot evaluate dataset '{self.model.dataset_config.name}': no test/validation split available."
@@ -172,6 +209,18 @@ class Evaluator:
     def eval(
         self, name: Literal["knn", "linear", "both"] | str
     ) -> float | dict[str, float]:
+        """Run the requested evaluation protocol on the frozen backbone.
+
+        Args:
+            name (Literal["knn", "linear", "both"] | str): Evaluation method to run.
+
+        Returns:
+            float | dict[str, float]: Accuracy score for `"knn"` or `"linear"`, or
+                `{"knn": knn_acc, "linear": linear_acc}` for `"both"`.
+
+        Raises:
+            ValueError: If `name` is not one of `"knn"`, `"linear"`, or `"both"`.
+        """
         match name:
             case "knn":
                 acc = self.eval_knn()
@@ -197,7 +246,18 @@ class Evaluator:
         features: tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]
         | None = None,
     ) -> float:
-        """Measure accuracy with KNN classifiers"""
+        """Measure accuracy with a distance-weighted kNN classifier.
+
+        Args:
+            n_neighbors (int | None, optional): Number of neighbors `k`. Defaults to
+                `self.knn_k`.
+            features (tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor] | None, optional):
+                Pre-extracted `(train_features, train_targets, test_features, test_targets)`.
+                Extracted automatically if None. Defaults to None.
+
+        Returns:
+            float: Top-1 kNN classification accuracy on the test split.
+        """
         print("eval_knn")
         if features is None:
             features = self.extract_features()
@@ -214,7 +274,16 @@ class Evaluator:
         y_pred = knn.predict(x_test)
         return float(accuracy_score(y_test, y_pred))
 
-    def accuracy(self, logits, targets):
+    def accuracy(self, logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        """Compute top-1 classification accuracy for a batch.
+
+        Args:
+            logits (torch.Tensor): Predicted class logits of shape `(batch_size, num_classes)`.
+            targets (torch.Tensor): Ground-truth class indices of shape `(batch_size,)`.
+
+        Returns:
+            torch.Tensor: Scalar mean accuracy tensor.
+        """
         y_pred = logits.argmax(dim=1)
         return torch.mean((y_pred == targets).float())
 
@@ -227,7 +296,25 @@ class Evaluator:
         lr: float | None = None,
         weight_decay: float = 1e-4,
     ) -> float:
-        """Measure accuracy with linear classifiers"""
+        """Measure accuracy by training a linear classifier on L2-normalized features.
+
+        Runs deterministically using `self.model.train_config.seed` inside
+        `torch.random.fork_rng` so global RNG state is preserved.
+
+        Args:
+            epochs (int | None, optional): Number of linear probe training epochs.
+                Defaults to `self.linear_epochs`.
+            features (tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor] | None, optional):
+                Pre-extracted `(train_features, train_targets, test_features, test_targets)`.
+                Extracted automatically if None. Defaults to None.
+            lr (float | None, optional): Learning rate override for SGD. Defaults to
+                `max(0.05 * self.batch_size / 256, 1e-3)`.
+            weight_decay (float, optional): L2 weight decay coefficient for SGD.
+                Defaults to `1e-4`.
+
+        Returns:
+            float: Top-1 linear probe accuracy on the test split.
+        """
         print("eval_linear")
         if features is None:
             features = self.extract_features()

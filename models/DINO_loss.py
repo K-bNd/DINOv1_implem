@@ -1,3 +1,5 @@
+"""Self-distillation cross-entropy loss with centering and temperature scheduling for DINOv1."""
+
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -7,7 +9,18 @@ from configs.config_models import ConfigDINO, ConfigTrain
 
 
 class DINO_Loss(nn.Module):
-    def __init__(self, config: ConfigDINO, train_config: ConfigTrain, out_dim: int):
+    """DINOv1 cross-entropy distillation loss with teacher centering and sharpening."""
+
+    def __init__(
+        self, config: ConfigDINO, train_config: ConfigTrain, out_dim: int
+    ) -> None:
+        """Initialize the DINO loss and teacher temperature schedule.
+
+        Args:
+            config (ConfigDINO): DINO model and temperature configuration.
+            train_config (ConfigTrain): Training configuration providing total epochs.
+            out_dim (int): Output dimensionality of the projection head.
+        """
         super().__init__()
 
         self.out_dim = out_dim
@@ -30,16 +43,41 @@ class DINO_Loss(nn.Module):
         self.last_kl_div: float = 0.0
 
     @torch.no_grad()
-    def update_center(self, teacher_out):
+    def update_center(self, teacher_out: tuple[torch.Tensor, ...]) -> None:
+        """Update the exponential moving average center using teacher outputs.
+
+        Args:
+            teacher_out (tuple[torch.Tensor, ...]): Teacher output tensors for each global crop.
+        """
         batch_center = torch.cat(teacher_out).mean(dim=0, keepdim=True)
         self.center = self.center * self.center_momentum + batch_center * (
             1 - self.center_momentum
         )
 
-    def update_teacher_temp(self, epoch):
+    def update_teacher_temp(self, epoch: int) -> None:
+        """Update the teacher softmax temperature for the given epoch.
+
+        Args:
+            epoch (int): Zero-based current epoch index.
+        """
         self.teacher_temp = self.teacher_temp_schedule[epoch]
 
-    def forward(self, _student_out, _teacher_out):
+    def forward(
+        self,
+        _student_out: tuple[torch.Tensor, ...],
+        _teacher_out: tuple[torch.Tensor, ...],
+    ) -> torch.Tensor:
+        """Compute the DINO cross-entropy loss across mismatched student/teacher views.
+
+        Also updates `self.last_kl_div` and the running teacher `self.center`.
+
+        Args:
+            _student_out (tuple[torch.Tensor, ...]): Student output logits per crop view.
+            _teacher_out (tuple[torch.Tensor, ...]): Teacher output logits per global crop view.
+
+        Returns:
+            torch.Tensor: Scalar distillation loss averaged over all valid view pairs.
+        """
         student_out = [s / self.student_temp for s in _student_out]
         teacher_out = [
             F.softmax((t - self.center) / self.teacher_temp, dim=-1).detach()

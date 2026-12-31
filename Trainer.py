@@ -1,3 +1,5 @@
+"""Training loop and checkpoint management for DINOv1."""
+
 import logging
 import os
 import warnings
@@ -20,6 +22,8 @@ from utils import DataTransformDINO, cosine_scheduler, init_dataloader
 
 
 class Trainer:
+    """Manages DINOv1 training, optimization, scheduling, evaluation, and checkpointing."""
+
     def __init__(
         self,
         run_id: str,
@@ -28,7 +32,17 @@ class Trainer:
         dataset_config: ConfigDataset,
         train_config: ConfigTrain,
         device: str = "cuda",
-    ):
+    ) -> None:
+        """Initialize the Trainer with model, optimizer, dataloader, scheduler, and loss.
+
+        Args:
+            run_id (str): Unique identifier for the training run (e.g., WandB run ID).
+            dino_config (ConfigDINO): DINO model and distillation schedule configuration.
+            dino_head_config (ConfigDINO_Head): Projection head configuration.
+            dataset_config (ConfigDataset): Dataset and augmentation configuration.
+            train_config (ConfigTrain): Optimization, evaluation, and checkpoint configuration.
+            device (str, optional): Target device (`"cuda"` or `"cpu"`). Defaults to `"cuda"`.
+        """
         self.run_id = run_id
         self.device = device
         self.dino_config = dino_config
@@ -71,7 +85,14 @@ class Trainer:
         self.last_eval_metrics: dict[str, float] = {}
 
     def _init_optimizer(self, optimizer_type: str) -> Optimizer:
-        """Initialize optimizer"""
+        """Initialize the optimizer for training.
+
+        Args:
+            optimizer_type (str): Optimizer name (`"adamw"`, `"adam"`, or `"sgd"`).
+
+        Returns:
+            Optimizer: Configured PyTorch optimizer instance.
+        """
         match optimizer_type:
             case "adamw":
                 return torch.optim.AdamW(
@@ -152,8 +173,14 @@ class Trainer:
             milestones=[warmup_iters],
         )
 
-    def train_one_epoch(self, epoch: int, loop: tqdm, warmup=False) -> None:
-        """Train for one epoch"""
+    def train_one_epoch(self, epoch: int, loop: tqdm, warmup: bool = False) -> None:
+        """Train the model for a single epoch.
+
+        Args:
+            epoch (int): Zero-based current epoch index.
+            loop (tqdm): Progress bar iterator yielding `(iteration, (crops, labels))`.
+            warmup (bool, optional): Whether the current epoch is part of warmup. Defaults to False.
+        """
         self.loss_fn.update_teacher_temp(epoch)
         for it, (crops, _) in loop:
             crops = [crop.to(self.device) for crop in crops]
@@ -209,7 +236,14 @@ class Trainer:
             )
 
     def evaluate(self, epoch: int) -> dict[str, float]:
-        """Run periodic evaluation on the student backbone and log metrics to W&B."""
+        """Run periodic evaluation on the student backbone and log metrics to W&B.
+
+        Args:
+            epoch (int): Zero-based current epoch index.
+
+        Returns:
+            dict[str, float]: Dictionary of logged evaluation metrics (empty if skipped).
+        """
         if self._evaluator is None:
             self._evaluator = Evaluator(
                 self.model,
@@ -231,9 +265,14 @@ class Trainer:
         wandb.log({"eval/epoch": epoch + 1, **metrics})
         return metrics
 
-    def train(self, warmup=True, start_epoch=0):
-        """
-        Train the model using given parameters and cosine scheduler.
+    def train(self, warmup: bool = True, start_epoch: int = 0) -> None:
+        """Train the model using the configured optimizer and learning rate scheduler.
+
+        Args:
+            warmup (bool, optional): Whether to treat the initial `warmup_epochs` epochs
+                as warmup. Defaults to True.
+            start_epoch (int, optional): Zero-based epoch index to start or resume from.
+                Defaults to 0.
         """
         self.model.train()
         for epoch in range(start_epoch, self.train_config.epochs):
@@ -256,7 +295,11 @@ class Trainer:
                 self.save_checkpoint(epoch)
 
     def save_checkpoint(self, epoch: int) -> None:
-        """Save current trainer state to disk"""
+        """Save the current trainer state and model weights to disk.
+
+        Args:
+            epoch (int): Zero-based epoch index recorded in the checkpoint.
+        """
         state_dict = {
             "run_id": self.run_id,
             "model": self.model.state_dict(),
