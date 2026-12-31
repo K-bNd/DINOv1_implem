@@ -1,7 +1,11 @@
 """DINOv1 student-teacher self-distillation model wrapper."""
 
+import warnings
+
 import timm
 import torch
+from timm.layers import RmsNorm
+from timm.models.eva import Eva
 from torch import nn
 from torchvision import models as torchvision_models
 
@@ -118,6 +122,41 @@ class DINO(nn.Module):
                     patch_size=self.model_config.patch_size,
                     reg_tokens=self.model_config.reg_tokens,
                 )
+            case "vit5_tiny" | "vit5_small" | "vit5_base":
+                warnings.warn(
+                    f"'{self.backbone_type}' uses timm.models.eva.Eva with ViT-5-style flags "
+                    "(RMSNorm, QK-Norm, bias-free QKV, LayerScale, GELU MLP, APE + 2D RoPE, "
+                    "4 register tokens), but is not an exact match to the ViT-5 paper "
+                    "(arXiv:2602.08071): it omits the separate higher-frequency 2D RoPE "
+                    "(theta=100) for register tokens.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+                num_heads = {"vit5_tiny": 3, "vit5_small": 6, "vit5_base": 12}[
+                    self.backbone_type
+                ]
+                img_size = self.dataset_config.img_size or 224
+                vit5_kwargs = {
+                    "img_size": img_size,
+                    "patch_size": self.model_config.patch_size,
+                    "num_classes": 0,
+                    "global_pool": "token",
+                    "embed_dim": self.model_config.out_dim,
+                    "depth": 12,
+                    "num_heads": num_heads,
+                    "qkv_bias": False,
+                    "qk_norm": True,
+                    "init_values": 1e-4,
+                    "num_reg_tokens": 4,
+                    "no_embed_class": True,
+                    "swiglu_mlp": False,
+                    "use_abs_pos_emb": True,
+                    "use_rot_pos_emb": True,
+                    "rope_temperature": 10000.0,
+                    "norm_layer": RmsNorm,
+                    "dynamic_img_size": True,
+                }
+                return Eva(**vit5_kwargs), Eva(**vit5_kwargs)
             case "xcit_tiny":
                 return timm.models.Xcit(
                     img_size=self.dataset_config.img_size,  # type: ignore
