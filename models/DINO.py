@@ -2,6 +2,8 @@
 
 import timm
 import torch
+from timm.layers import RmsNorm
+from timm.models.eva import Eva
 from torch import nn
 from torchvision import models as torchvision_models
 
@@ -12,7 +14,6 @@ from configs.config_models import (
     ConfigTrain,
 )
 from models.DINO_head import DINO_Head
-from models.vit5 import ViT5
 from utils import cosine_scheduler
 
 
@@ -118,21 +119,27 @@ class DINO(nn.Module):
                     self.backbone_type
                 ]
                 img_size = self.dataset_config.img_size or 224
-                return ViT5(
-                    img_size=img_size,
-                    patch_size=self.model_config.patch_size,
-                    embed_dim=self.model_config.out_dim,
-                    depth=12,
-                    num_heads=num_heads,
-                    num_reg_tokens=4,
-                ), ViT5(
-                    img_size=img_size,
-                    patch_size=self.model_config.patch_size,
-                    embed_dim=self.model_config.out_dim,
-                    depth=12,
-                    num_heads=num_heads,
-                    num_reg_tokens=4,
-                )
+                vit5_kwargs = {
+                    "img_size": img_size,
+                    "patch_size": self.model_config.patch_size,
+                    "num_classes": 0,
+                    "global_pool": "token",
+                    "embed_dim": self.model_config.out_dim,
+                    "depth": 12,
+                    "num_heads": num_heads,
+                    "qkv_bias": False,
+                    "qk_norm": True,
+                    "init_values": 1e-4,
+                    "num_reg_tokens": 4,
+                    "no_embed_class": True,
+                    "swiglu_mlp": False,
+                    "use_abs_pos_emb": True,
+                    "use_rot_pos_emb": True,
+                    "rope_temperature": 10000.0,
+                    "norm_layer": RmsNorm,
+                    "dynamic_img_size": True,
+                }
+                return Eva(**vit5_kwargs), Eva(**vit5_kwargs)
             case "xcit_tiny":
                 return timm.models.Xcit(
                     img_size=self.dataset_config.img_size,  # type: ignore
