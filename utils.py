@@ -1,7 +1,10 @@
+"""Utility helpers for configs, checkpoints, scheduling, dataloaders, and DINO transforms."""
+
 import math
 import os
 import warnings
 from collections.abc import Callable
+from typing import Any
 
 import torch
 import torchvision
@@ -20,15 +23,14 @@ from configs.config_models import (
 
 
 def save_config(path: str, model: BaseModel) -> str:
-    """
-    Saves a Pydantic configuration model to a JSON file on disk.
+    """Save a Pydantic configuration model to a JSON file on disk.
 
     Args:
         path (str): The path to the directory where the JSON file will be saved.
         model (BaseModel): The Pydantic model instance containing the configuration data to be saved.
 
     Returns:
-        str: The path to the created config file
+        str: The path to the created config file.
     """
     config_path = os.path.join(path, f"{model.__repr_name__()}.json")
     with open(config_path, "w") as f:
@@ -37,26 +39,19 @@ def save_config(path: str, model: BaseModel) -> str:
     return config_path
 
 
-def get_configs(args: dict, options: list[str]):
-    """
-    Get configs from argparse and use pydantic for validation
+def get_configs(args: dict[str, Any], options: list[str]) -> dict[str, BaseModel]:
+    """Load and validate YAML configs from argparse options using Pydantic.
 
     Args:
-        args (dict): Dictionary containing arguments parsed from command line using argparse.
-        options (list[str]): List of strings representing option names used in argparse.
-            These options should correspond to keys in the `args` dictionary and filenames
-            containing configuration data.
+        args (dict[str, Any]): Dictionary containing arguments parsed from command line using argparse.
+        options (list[str]): List of option names corresponding to keys in `args` pointing
+            to YAML config file paths (in order: `ConfigDINO`, `ConfigDINO_Head`,
+            `ConfigDataset`, `ConfigTrain`).
 
     Returns:
-        dict: A dictionary containing validated configurations loaded from the specified files.
-            Keys in the dictionary correspond to the option names, and values are instances
-            of the appropriate Pydantic configuration models (ConfigDINO, ConfigDINO_Head, ConfigDataset).
-
-    Raises:
-        ValidationError: If any configuration file fails Pydantic validation, the corresponding
-            error message is printed, but the function continues processing other files.
+        dict[str, BaseModel]: Dictionary mapping option names to validated Pydantic config models.
     """
-    configs = {}
+    configs: dict[str, BaseModel] = {}
     config_types = [ConfigDINO, ConfigDINO_Head, ConfigDataset, ConfigTrain]
 
     for idx, option in enumerate(options):
@@ -69,15 +64,17 @@ def get_configs(args: dict, options: list[str]):
     return configs
 
 
-def get_latest_file(folder_path):
-    """
-    Gets the latest file from a folder based on modification time.
+def get_latest_file(folder_path: str) -> str:
+    """Get the most recently modified file from a folder.
 
     Args:
-        folder_path: The path to the folder containing the files.
+        folder_path (str): The path to the folder containing the files.
 
     Returns:
-        The path to the latest file, or None if the folder is empty.
+        str: The path to the most recently modified file.
+
+    Raises:
+        FileNotFoundError: If `folder_path` contains no files.
     """
     files = os.listdir(folder_path)
     if not files:
@@ -90,13 +87,11 @@ def get_latest_file(folder_path):
 
 def cosine_scheduler(
     iters: int, total_iterations: int, initial_value: float, final_value: float
-):
-    """
-    Calculates a schedule based on a cosine decay function.
+) -> float:
+    """Calculate a schedule value based on a cosine decay function.
 
-    The schedule starts with an initial value (initial_value) and gradually
-    converge to a final value (final_value) over the course of a specified
-    number of iterations (total_iterations). The schedule follows a cosine decay pattern.
+    The schedule starts at `initial_value` and converges to `final_value` over
+    `total_iterations` steps following a half-cosine curve.
 
     Args:
         iters (int): The current iteration number.
@@ -105,7 +100,7 @@ def cosine_scheduler(
         final_value (float): The final value.
 
     Returns:
-        float: The value for the current iteration.
+        float: The scheduled value for the current iteration.
     """
     return (
         final_value
@@ -115,20 +110,18 @@ def cosine_scheduler(
     )
 
 
-def get_random_apply(transforms: list[v2_transforms.Transform], prob=0.5):
-    """
-    Creates a `v2_transforms.RandomApply` instance that applies a random subset of
-    the provided transformations with a given probability.
+def get_random_apply(
+    transforms: list[v2_transforms.Transform], prob: float = 0.5
+) -> v2_transforms.RandomApply:
+    """Create a `RandomApply` transform wrapper with the given probability.
 
     Args:
-        transforms (List[Transform]): A list of `v2_transforms.Transform` objects representing
-            the available transformations.
-        prob (float, optional): The probability (between 0.0 and 1.0) of applying any
-            individual transformation within the RandomApply instance. Defaults to 0.5.
+        transforms (list[v2_transforms.Transform]): List of transforms to apply randomly.
+        prob (float, optional): Probability (between 0.0 and 1.0) of applying the transforms.
+            Defaults to 0.5.
 
     Returns:
-        RandomApply: A `v2_transforms.RandomApply` instance configured with the provided
-            transformations and probability.
+        v2_transforms.RandomApply: Configured `RandomApply` instance.
     """
     return v2_transforms.RandomApply(nn.ModuleList(transforms), p=prob)
 
@@ -143,29 +136,29 @@ def init_dataloader(
     pin_memory: bool | None = None,
     for_eval: bool = False,
 ) -> list[torch.utils.data.DataLoader | None]:
-    """
-    Initializes dataloaders for training and testing datasets.
+    """Initialize dataloaders for training and testing datasets.
 
     Args:
-        dataset_name (str): Name of the dataset to load. Supported options include:
-            "CIFAR10", "CIFAR100", "ImageNet" or any dataset from the given root.
+        dataset_name (str): Name of the dataset to load. Supported options include
+            `"CIFAR10"`, `"CIFAR100"`, `"ImageNet"`, `"Imagenette"`, `"STL10"`, or any
+            `ImageFolder`-compatible directory at `root`.
         root (str): The path to the directory where the dataset is stored.
         batch_size (int): The number of samples per batch for loading data.
-        device (str): The device to use for training ("cuda" or "cpu").
-        transforms (Callable, optional): A function or callable object that performs
-            transformations on the loaded data samples. Defaults to None.
+        device (str): The device to use for training (`"cuda"` or `"cpu"`).
+        transforms (Callable | None, optional): Callable performing transformations on samples.
+            Defaults to None.
         num_workers (int, optional): Number of subprocesses to use for data loading.
             Defaults to 0.
         pin_memory (bool | None, optional): Whether to copy tensors into CUDA pinned
-            memory. Defaults to True when device starts with "cuda" and num_workers > 0.
+            memory. Defaults to True when device starts with `"cuda"` and `num_workers > 0`.
         for_eval (bool, optional): Whether dataloaders are created for evaluation
-            (uses labeled STL10 "train" split, disables training shuffle/generator and
-            persistent_workers, and suppresses training augmentation warnings).
+            (uses labeled STL10 `"train"` split, disables training shuffle/generator and
+            `persistent_workers`, and suppresses training augmentation warnings).
             Defaults to False.
 
     Returns:
-        List[DataLoader]: A list containing two DataLoaders: one for the training set
-            and another for the testing set.
+        list[DataLoader | None]: Two-element list `[train_dataloader, test_dataloader]`,
+            where `test_dataloader` is `None` if no test/validation split exists.
     """
     train_dataset = None
     test_dataset = None
@@ -268,11 +261,19 @@ def init_dataloader(
 
 
 class DataTransformDINO:
+    """Multi-crop image augmentation pipeline for DINOv1 self-supervised training."""
+
     def __init__(
         self,
         dataset_config: ConfigDataset,
         model_config: ConfigDINO,
-    ):
+    ) -> None:
+        """Initialize global and local crop augmentation pipelines.
+
+        Args:
+            dataset_config (ConfigDataset): Dataset configuration with crop sizes and normalization stats.
+            model_config (ConfigDINO): DINO model configuration.
+        """
         flip_and_color_jitter = v2_transforms.Compose(
             [
                 v2_transforms.RandomHorizontalFlip(p=0.5),
@@ -348,7 +349,15 @@ class DataTransformDINO:
         self.model_config = model_config
         self.dataset_config = dataset_config
 
-    def __call__(self, image):
+    def __call__(self, image: Any) -> list[torch.Tensor]:
+        """Apply global and local crop augmentations to an input image.
+
+        Args:
+            image (Any): Input PIL image or tensor compatible with `torchvision.transforms.v2`.
+
+        Returns:
+            list[torch.Tensor]: Two global crop tensors followed by `nb_local_crops` local crop tensors.
+        """
         if self.dataset_config.img_size:
             image = v2_transforms.Resize(self.dataset_config.img_size)(image)
         crops = []

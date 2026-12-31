@@ -1,3 +1,5 @@
+"""Utilities for generating HuggingFace model cards and uploading DINOv1 models."""
+
 import argparse
 import json
 import math

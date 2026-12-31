@@ -1,3 +1,5 @@
+"""DINOv1 student-teacher self-distillation model wrapper."""
+
 import timm
 import torch
 from torch import nn
@@ -14,7 +16,7 @@ from utils import cosine_scheduler
 
 
 class DINO(nn.Module):
-    """DINOv1 model implementation"""
+    """DINOv1 model implementation with student and EMA teacher networks."""
 
     def __init__(
         self,
@@ -22,7 +24,15 @@ class DINO(nn.Module):
         dino_head_config: ConfigDINO_Head,
         dataset_config: ConfigDataset,
         train_config: ConfigTrain,
-    ):
+    ) -> None:
+        """Initialize the DINOv1 student and teacher backbones and projection heads.
+
+        Args:
+            dino_config (ConfigDINO): DINO model and momentum schedule configuration.
+            dino_head_config (ConfigDINO_Head): Projection head configuration.
+            dataset_config (ConfigDataset): Dataset configuration.
+            train_config (ConfigTrain): Training configuration.
+        """
         super().__init__()
 
         self.model_config = dino_config
@@ -51,7 +61,11 @@ class DINO(nn.Module):
     def _init_backbone(
         self,
     ) -> tuple[nn.Module, nn.Module]:
-        """Initialize backbone model"""
+        """Initialize student and teacher backbone models.
+
+        Returns:
+            tuple[nn.Module, nn.Module]: Tuple of `(student_backbone, teacher_backbone)`.
+        """
         match self.backbone_type:
             case "vit_tiny":
                 return timm.models.VisionTransformer(
@@ -155,12 +169,11 @@ class DINO(nn.Module):
                     )
 
     def update_teacher(self, it: int, total_iterations: int) -> None:
-        """
-        Update the teacher model parameters using exponential moving average (EMA) with cosine decay.
+        """Update teacher model parameters using EMA with a cosine momentum schedule.
 
-        Parameters:
-        - it (int): Current iteration.
-        - total_iterations (int): Total number of iterations for training.
+        Args:
+            it (int): Current iteration.
+            total_iterations (int): Total number of iterations for training.
         """
         teacher_momentum = cosine_scheduler(
             it,
@@ -184,7 +197,7 @@ class DINO(nn.Module):
                     student_ps.data, alpha=1 - teacher_momentum
                 )
 
-    def _student_forward(self, crops: list) -> torch.Tensor:
+    def _student_forward(self, crops: list[torch.Tensor]) -> torch.Tensor:
         # Extract and group image sizes for efficient forward passes
         image_sizes = torch.tensor([crop.shape[-1] for crop in crops])
 
@@ -209,7 +222,22 @@ class DINO(nn.Module):
 
         return x
 
-    def forward(self, x: list, training=False):
+    def forward(
+        self, x: list[torch.Tensor] | torch.Tensor, training: bool = False
+    ) -> torch.Tensor | tuple[tuple[torch.Tensor, ...], tuple[torch.Tensor, ...]]:
+        """Run either backbone feature extraction or full student/teacher forward pass.
+
+        Args:
+            x (list[torch.Tensor] | torch.Tensor): List of crop tensors when `training=True`
+                (first two are global crops), or a single image batch tensor when `training=False`.
+            training (bool, optional): If True, runs both student and teacher networks and
+                returns chunked projection head outputs. Defaults to False.
+
+        Returns:
+            torch.Tensor | tuple[tuple[torch.Tensor, ...], tuple[torch.Tensor, ...]]:
+                Student backbone features when `training=False`, or `(student_out, teacher_out)`
+                tuples of per-crop projection tensors when `training=True`.
+        """
         if not training:
             with torch.no_grad():
                 return self.student_backbone(x)
