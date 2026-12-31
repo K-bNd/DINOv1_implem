@@ -55,6 +55,11 @@ def extract_model(path: str, device: str | None = None) -> DINO:
     model.student_backbone.load_state_dict(
         torch.load(os.path.join(path, "student_backbone.pt"), map_location=device)
     )
+    teacher_path = os.path.join(path, "teacher_backbone.pt")
+    if os.path.exists(teacher_path):
+        model.teacher_backbone.load_state_dict(
+            torch.load(teacher_path, map_location=device)
+        )
 
     model.eval()
 
@@ -79,9 +84,11 @@ class Evaluator:
         device: str = "cuda",
         *,
         show_progress: bool = True,
+        use_teacher: bool = False,
     ) -> None:
         self.model = model
         self.device = device
+        self.use_teacher = use_teacher
         self.batch_size = model.train_config.batch_size
         self.num_workers = model.dataset_config.num_workers
         self.pin_memory = model.dataset_config.pin_memory
@@ -130,7 +137,11 @@ class Evaluator:
             ascii=True,
         )
         for imgs, target in loop:
-            feats = self.model(imgs.to(self.device, non_blocking=True), training=False)
+            imgs = imgs.to(self.device, non_blocking=True)
+            if self.use_teacher:
+                feats = self.model.teacher_backbone(imgs)
+            else:
+                feats = self.model(imgs, training=False)
             if feats.ndim > 2:
                 feats = feats.flatten(start_dim=1)
             all_features.append(feats.detach().cpu())
@@ -212,6 +223,9 @@ class Evaluator:
         epochs: int | None = None,
         features: tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]
         | None = None,
+        *,
+        lr: float | None = None,
+        weight_decay: float = 1e-4,
     ) -> float:
         """Measure accuracy with linear classifiers"""
         print("eval_linear")
@@ -219,70 +233,82 @@ class Evaluator:
             features = self.extract_features()
         train_features, train_targets, test_features, test_targets = features
 
+        train_features = F.normalize(train_features.float(), dim=-1)
+        test_features = F.normalize(test_features.float(), dim=-1)
+
         num_epochs = epochs if epochs is not None else self.linear_epochs
         backbone_dim = train_features.shape[-1]
-        classifier = LinearClassifier(
-            dim=backbone_dim, nb_classes=self.model.dataset_config.num_classes
-        ).to(self.device)
-        classifier.train()
-        optimizer = torch.optim.SGD(
-            classifier.parameters(),
-            lr=max(0.01 * self.batch_size / 256, 1e-3),
-            momentum=0.9,
-        )
-        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-            optimizer, T_max=max(1, num_epochs)
-        )
-        criterion = nn.CrossEntropyLoss()
-
-        feat_train_loader = DataLoader(
-            TensorDataset(train_features, train_targets),
-            batch_size=self.batch_size,
-            shuffle=True,
-        )
-        feat_test_loader = DataLoader(
-            TensorDataset(test_features, test_targets),
-            batch_size=self.batch_size,
-            shuffle=False,
-        )
-
-        for epoch in range(1, num_epochs + 1):
-            loop = tqdm(
-                feat_train_loader,
-                desc="Training loop for linear classifier evaluation",
-                total=len(feat_train_loader),
-                disable=not self.show_progress,
-                ascii=True,
+        seed = self.model.train_config.seed
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(seed)
+            classifier = LinearClassifier(
+                dim=backbone_dim, nb_classes=self.model.dataset_config.num_classes
+            ).to(self.device)
+            classifier.train()
+            resolved_lr = (
+                lr if lr is not None else max(0.05 * self.batch_size / 256, 1e-3)
             )
-            loop.set_description(f"Epoch [{epoch}/{num_epochs}]")
+            optimizer = torch.optim.SGD(
+                classifier.parameters(),
+                lr=resolved_lr,
+                momentum=0.9,
+                weight_decay=weight_decay,
+            )
+            scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+                optimizer, T_max=max(1, num_epochs)
+            )
+            criterion = nn.CrossEntropyLoss()
 
-            for feats, target in loop:
-                feats = feats.to(self.device)
-                target = target.to(self.device, dtype=torch.long)
-                optimizer.zero_grad()
-                outputs = classifier(feats)
-                loss = criterion(outputs, target)
-                loss.backward()
-                optimizer.step()
-                loop.set_postfix(
-                    {
-                        "loss": loss.item(),
-                        "accuracy": self.accuracy(outputs, target).item(),
-                    }
+            loader_generator = torch.Generator().manual_seed(seed)
+            feat_train_loader = DataLoader(
+                TensorDataset(train_features, train_targets),
+                batch_size=self.batch_size,
+                shuffle=True,
+                generator=loader_generator,
+            )
+            feat_test_loader = DataLoader(
+                TensorDataset(test_features, test_targets),
+                batch_size=self.batch_size,
+                shuffle=False,
+            )
+
+            for epoch in range(1, num_epochs + 1):
+                loop = tqdm(
+                    feat_train_loader,
+                    desc="Training loop for linear classifier evaluation",
+                    total=len(feat_train_loader),
+                    disable=not self.show_progress,
+                    ascii=True,
                 )
-            scheduler.step()
+                loop.set_description(f"Epoch [{epoch}/{num_epochs}]")
 
-        classifier.eval()
-        correct = 0
-        total = 0
-        with torch.no_grad():
-            for feats, target in feat_test_loader:
-                feats = feats.to(self.device)
-                target = target.to(self.device, dtype=torch.long)
-                outputs = classifier(feats)
-                preds = outputs.argmax(dim=1)
-                correct += (preds == target).sum().item()
-                total += target.size(0)
+                for feats, target in loop:
+                    feats = feats.to(self.device)
+                    target = target.to(self.device, dtype=torch.long)
+                    optimizer.zero_grad()
+                    outputs = classifier(feats)
+                    loss = criterion(outputs, target)
+                    loss.backward()
+                    optimizer.step()
+                    loop.set_postfix(
+                        {
+                            "loss": loss.item(),
+                            "accuracy": self.accuracy(outputs, target).item(),
+                        }
+                    )
+                scheduler.step()
+
+            classifier.eval()
+            correct = 0
+            total = 0
+            with torch.no_grad():
+                for feats, target in feat_test_loader:
+                    feats = feats.to(self.device)
+                    target = target.to(self.device, dtype=torch.long)
+                    outputs = classifier(feats)
+                    preds = outputs.argmax(dim=1)
+                    correct += (preds == target).sum().item()
+                    total += target.size(0)
 
         return float(correct / total) if total > 0 else 0.0
 
@@ -304,23 +330,52 @@ if __name__ == "__main__":
         default="./training_output/CIFAR10_qvmay5sl",
         help="Folder containing both the model and config files",
     )
-    parser.add_argument("--batch-size", type=int, default=128, help="Batch size")
     parser.add_argument(
-        "--num-workers", type=int, default=4, help="Number of DataLoader workers"
+        "--batch-size",
+        type=int,
+        default=None,
+        help="Optional override for batch size",
     )
     parser.add_argument(
-        "--knn-k", type=int, default=20, help="Number of neighbors for kNN evaluation"
+        "--num-workers",
+        type=int,
+        default=None,
+        help="Optional override for number of DataLoader workers",
+    )
+    parser.add_argument(
+        "--knn-k",
+        type=int,
+        default=None,
+        help="Optional override for number of neighbors in kNN evaluation",
     )
     parser.add_argument(
         "--linear-epochs",
         type=int,
-        default=20,
-        help="Number of epochs for linear classifier evaluation",
+        default=None,
+        help="Optional override for number of epochs in linear evaluation",
+    )
+    parser.add_argument(
+        "--use-teacher",
+        action="store_true",
+        help="Evaluate teacher_backbone instead of student_backbone",
     )
 
     args = vars(parser.parse_args())
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     dino_model: DINO = extract_model(args["model_folder"], device=device)
-    evaluator = Evaluator(dino_model, args, device)
+    if args["batch_size"] is not None:
+        dino_model.train_config.batch_size = args["batch_size"]
+    if args["num_workers"] is not None:
+        dino_model.dataset_config.num_workers = args["num_workers"]
+    if args["knn_k"] is not None:
+        dino_model.train_config.eval_knn_k = args["knn_k"]
+    if args["linear_epochs"] is not None:
+        dino_model.train_config.eval_linear_epochs = args["linear_epochs"]
+
+    evaluator = Evaluator(
+        dino_model,
+        device=device,
+        use_teacher=args["use_teacher"],
+    )
     evaluator.eval(args["eval_name"])

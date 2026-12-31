@@ -19,7 +19,7 @@ class DINO_Loss(nn.Module):
                     config.teacher_temp_end,
                     config.teacher_temp_epochs,
                 ),
-                np.ones(max(0, train_config.epochs - train_config.warmup_epochs))
+                np.ones(max(0, train_config.epochs - config.teacher_temp_epochs))
                 * config.teacher_temp_end,
             )
         )
